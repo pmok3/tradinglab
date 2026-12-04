@@ -31,10 +31,11 @@ mourning, newly observed holidays, exchange schedule adjustments).
 - `fetch_holiday_calendar(*, url=DEFAULT_HOLIDAY_URL, timeout=10.0, opener=None) -> HolidayCalendar` —
   HTTPS-only fetch + parse.
 - `cache_path() -> Path` — `paths.app_data_dir() / "market_holidays.json"`.
-- `load_cached_calendar(path=None) -> HolidayCalendar | None` — corrupt/missing
-  cache returns `None` without raising.
+- `load_cached_calendar(path=None) -> HolidayCalendar | None` — serialized by
+  `_DISK_LOCK`; corrupt/missing cache returns `None` without raising.
 - `save_cached_calendar(cal, path=None) -> bool` — atomic temp-file +
-  `os.replace`; refuses to persist an empty calendar.
+  `os.replace` serialized by `_DISK_LOCK` with bounded Windows
+  `PermissionError` retry; refuses to persist an empty calendar.
 - `get_holiday_calendar() -> HolidayCalendar` — lazy local disk load once per
   process; never performs network I/O synchronously.
 - `set_holiday_calendar(cal)` / `reset_holiday_calendar()` — deterministic test hooks.

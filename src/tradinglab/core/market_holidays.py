@@ -391,17 +391,21 @@ def cache_path() -> Path:
     return app_data_dir() / CACHE_FILENAME
 
 
+_DISK_LOCK = threading.Lock()
+
+
 def load_cached_calendar(path: Path | None = None) -> HolidayCalendar | None:
     """Load the cached holiday calendar from disk, or ``None`` if absent/corrupt."""
     target = cache_path() if path is None else path
-    if not target.is_file():
-        return None
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-        return HolidayCalendar.from_dict(data)
-    except (OSError, ValueError, TypeError) as exc:
-        logger.debug("Ignoring unreadable holiday cache %s: %s", target, exc)
-        return None
+    with _DISK_LOCK:
+        if not target.is_file():
+            return None
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+            return HolidayCalendar.from_dict(data)
+        except (OSError, ValueError, TypeError) as exc:
+            logger.debug("Ignoring unreadable holiday cache %s: %s", target, exc)
+            return None
 
 
 def save_cached_calendar(cal: HolidayCalendar, path: Path | None = None) -> bool:
@@ -409,32 +413,41 @@ def save_cached_calendar(cal: HolidayCalendar, path: Path | None = None) -> bool
     if not cal.closed_dates:
         return False
     target = cache_path() if path is None else path
-    tmp_name: str | None = None
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(cal.to_dict(), indent=2, sort_keys=True)
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=str(target.parent),
-            prefix=".market_holidays.",
-            suffix=".tmp",
-            delete=False,
-        ) as fh:
-            tmp_name = fh.name
-            fh.write(payload)
-        os.replace(tmp_name, target)
-        tmp_name = None
-        return True
-    except OSError as exc:
-        logger.debug("Failed to persist holiday cache %s: %s", target, exc)
-        return False
-    finally:
-        if tmp_name is not None:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
+    payload = json.dumps(cal.to_dict(), indent=2, sort_keys=True)
+    with _DISK_LOCK:
+        tmp_name: str | None = None
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=str(target.parent),
+                prefix=".market_holidays.",
+                suffix=".tmp",
+                delete=False,
+            ) as fh:
+                tmp_name = fh.name
+                fh.write(payload)
+            for attempt in range(5):
+                try:
+                    os.replace(tmp_name, target)
+                    tmp_name = None
+                    return True
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    import time as _time
+                    _time.sleep(0.01 * (attempt + 1))
+            return False
+        except OSError as exc:
+            logger.debug("Failed to persist holiday cache %s: %s", target, exc)
+            return False
+        finally:
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
 
 
 # ---------------------------------------------------------------------------

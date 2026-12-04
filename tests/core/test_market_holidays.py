@@ -275,3 +275,33 @@ class TestDiskCacheAndLifecycle:
         # Stale cache survives offline failure untouched
         assert mh.get_holiday_calendar() == stale
         assert mh.load_cached_calendar() == stale
+
+    def test_concurrent_save_and_load_is_thread_safe(self, tmp_path):
+        import threading
+
+        cal = mh.HolidayCalendar(
+            closed_dates=frozenset({date(2026, 12, 25)}),
+            early_closes={date(2026, 12, 24): time(13, 0)},
+            fetched_at_utc="2026-12-04T12:00:00Z",
+            source="test",
+            years=(2026,),
+        )
+        p = tmp_path / "concurrent_holidays.json"
+        errors: list[str] = []
+
+        def _worker(i: int) -> None:
+            for _ in range(5):
+                try:
+                    ok = mh.save_cached_calendar(cal, path=p)
+                    assert ok is True
+                    loaded = mh.load_cached_calendar(path=p)
+                    assert loaded == cal
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"t{i}: {type(exc).__name__}: {exc}")
+
+        threads = [threading.Thread(target=_worker, args=(i,)) for i in range(16)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        assert errors == []

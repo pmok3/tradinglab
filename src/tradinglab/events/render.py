@@ -27,7 +27,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from ..core.session_calendar import trade_date
@@ -124,15 +124,26 @@ class _DayAnchors:
     last_rth_idx: int = -1
 
 
-def _event_date(ts_ms: int) -> date:
+_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _event_date(ts_ms: int) -> date | None:
     """Resolve an event epoch-ms timestamp to its calendar/trade date.
+
+    Uses epoch-delta arithmetic rather than ``datetime.fromtimestamp`` so
+    pre-1970 negative timestamps work safely on Windows (where CPython's
+    ``fromtimestamp`` raises ``OSError: [Errno 22]``). Out-of-range
+    overflows return ``None``.
 
     Day-resolution records (exact UTC midnight, ``ts_ms % MS_PER_DAY == 0``)
     keep their UTC calendar date so daily/synthetic events are never shifted
     backward by UTC-to-ET conversion; intraday-timestamped events resolve to
     their America/New_York wall date.
     """
-    dt_utc = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc)
+    try:
+        dt_utc = _EPOCH_UTC + timedelta(milliseconds=int(ts_ms))
+    except (OverflowError, ValueError, OSError):
+        return None
     if ts_ms % MS_PER_DAY == 0:
         return dt_utc.date()
     return to_et(dt_utc).date()
@@ -192,7 +203,10 @@ def _resolve_anchor_idx(
     when: str = "",
 ) -> int:
     """Resolve an event timestamp + optional timing tag (``BMO``/``AMC``) to a bar index."""
-    slot = anchors.get(_event_date(ts_ms))
+    ev_date = _event_date(ts_ms)
+    if ev_date is None:
+        return -1
+    slot = anchors.get(ev_date)
     if slot is None:
         return -1
     if (when or "").strip().upper() == "AMC":

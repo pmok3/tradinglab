@@ -505,3 +505,59 @@ def test_require_market_open_blocks_daily_pause_and_weekend_with_extended_hours(
         include_extended_hours=True,
     )
     assert result.fills == []
+
+
+def test_eod_kill_rth_close_never_time_travels_before_overnight_entry() -> None:
+    """Overnight entry with NO subsequent RTH bar before end-of-run or day roll
+    must NEVER walk backward onto a prior day's RTH bar (exit_ts < entry_ts)."""
+    # Case 1: End-of-run — Mon RTH (09:30..16:00) followed by Mon 21:00..23:00
+    # (Tuesday trade_date, no Tuesday RTH bars yet).
+    mon = datetime(2026, 12, 7)
+    candles_eor = (
+        _build_candles(day=mon, start_time=time(9, 30), end_time=time(16, 0), step_minutes=15)
+        + _build_candles(day=mon, start_time=time(21, 0), end_time=time(23, 0), step_minutes=15)
+    )
+    entry = _market_long_strategy(
+        require_market_open=True, arm_start="21:00", arm_end="23:59",
+    )
+    res_eor = evaluate_symbol(
+        symbol="TEST",
+        candles=candles_eor,
+        interval="15m",
+        entry_strategy=entry,
+        exit_strategy=_eod_only_exit(),
+        starting_cash=100_000.0,
+        cost_model=CostModel(slippage_bps=0.0),
+        include_extended_hours=True,
+    )
+    assert any(f.side.value == "buy" for f in res_eor.fills)
+    for pt in res_eor.post_trades:
+        assert pt.exit_ts >= pt.entry_ts, (
+            f"end-of-run EOD kill time-traveled: exit {pt.exit_ts} < entry {pt.entry_ts}"
+        )
+    assert [f for f in res_eor.fills if f.side.value == "sell"] == []
+
+    # Case 2: Per-day rollover — Fri RTH + Sun 21:00..21:30 (Mon trade_date,
+    # zero Mon RTH bars) + Tue RTH. Rollover into Tue must NOT flatten on Fri!
+    fri = datetime(2026, 12, 4)
+    sun = datetime(2026, 12, 6)
+    tue = datetime(2026, 12, 8)
+    candles_roll = (
+        _build_candles(day=fri, start_time=time(9, 30), end_time=time(16, 0), step_minutes=15)
+        + _build_candles(day=sun, start_time=time(21, 0), end_time=time(21, 30), step_minutes=15)
+        + _build_candles(day=tue, start_time=time(9, 30), end_time=time(10, 0), step_minutes=15)
+    )
+    res_roll = evaluate_symbol(
+        symbol="TEST",
+        candles=candles_roll,
+        interval="15m",
+        entry_strategy=entry,
+        exit_strategy=_eod_only_exit(),
+        starting_cash=100_000.0,
+        cost_model=CostModel(slippage_bps=0.0),
+        include_extended_hours=True,
+    )
+    for pt in res_roll.post_trades:
+        assert pt.exit_ts >= pt.entry_ts, (
+            f"per-day EOD kill time-traveled: exit {pt.exit_ts} < entry {pt.entry_ts}"
+        )

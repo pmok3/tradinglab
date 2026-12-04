@@ -193,3 +193,32 @@ def test_aggregate_23_5_resets_anchor_on_2100_et_trade_date():
     assert agg[0].date == _dt.datetime(2026, 12, 6, 23, 30, tzinfo=et)
     assert agg[0].volume == 200
     assert agg[1].date == _dt.datetime(2026, 12, 7, 21, 0, tzinfo=et)
+
+
+def test_aggregate_23_5_5m_to_1h_splits_on_tradingview_session_segments():
+    """On a full 23/5 5m session (Sun 21:00 -> Mon 19:55 ET), 1h aggregation
+    must reset anchors on TradingView segment boundaries (21:00 pre-open,
+    09:30 RTH, 16:00 post-close) so 09:00-09:25 extended never mixes into
+    09:30-09:55 regular."""
+    from tradinglab.core.session_calendar import is_regular_session
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    bars: list[Candle] = []
+    t = _dt.datetime(2026, 12, 6, 21, 0, tzinfo=et)
+    end = _dt.datetime(2026, 12, 7, 20, 0, tzinfo=et)
+    while t < end:
+        sess = "regular" if (is_regular_session(t) and t.time() < _dt.time(16, 0)) else "extended"
+        bars.append(Candle(t, 100.0, 101.0, 99.0, 100.5, 100, sess))
+        t += _dt.timedelta(minutes=5)
+
+    agg = aggregate(bars, "5m", "1h")
+    starts_sess = [(c.date.hour, c.date.minute, c.session) for c in agg]
+    # Pre-open: 21:00..08:00 (1h) + 09:00 partial (09:00..09:25, pure extended)
+    assert (9, 0, "extended") in starts_sess
+    # RTH: 09:30, 10:30, 11:30, 12:30, 13:30, 14:30, 15:30 (all regular)
+    for h in range(9, 16):
+        assert (h, 30, "regular") in starts_sess
+    # Post-close: 16:00, 17:00, 18:00, 19:00 (all extended)
+    for h in range(16, 20):
+        assert (h, 0, "extended") in starts_sess

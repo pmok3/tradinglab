@@ -1547,6 +1547,7 @@ def evaluate_symbol(
                 and (prior_idx := _find_last_bar_matching(
                     i - 1, eod_kill_mask,
                 )) >= 0
+                and int(bars.ts[prior_idx]) >= int(ctx.position_entry_ts)
             ):
                 _synthesize_eod_flatten_fills(
                     ctx=ctx,
@@ -1585,6 +1586,7 @@ def evaluate_symbol(
         # exit (e.g. take-profit hit on the activation bar) still sees
         # the freshly-seeded chandelier state.
         if ctx.position_open and not ctx.prev_position_open:
+            ctx.position_entry_ts = ts
             _reset_trigger_states_on_activation(ctx, bar, ts)
         ctx.prev_position_open = ctx.position_open
 
@@ -1644,6 +1646,7 @@ def evaluate_symbol(
         and (last_idx := _find_last_bar_matching(
             n - 1, eod_kill_mask,
         )) >= 0
+        and int(bars.ts[last_idx]) >= int(ctx.position_entry_ts)
     ):
         # Synthetic flatten at the last RTH bar's close (market-on-close) —
         # the engine has no further ticks, so a queued order would never
@@ -1686,6 +1689,7 @@ def _sync_position_state_from_engine(
         ctx.position_qty = 0.0
         ctx.position_side = ""
         ctx.position_avg_price = 0.0
+        ctx.position_entry_ts = 0
         return
     qty = float(pos.quantity)
     ctx.position_open = True

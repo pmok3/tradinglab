@@ -26,7 +26,12 @@ from __future__ import annotations
 
 import datetime as _dt
 
+from ..core.session_calendar import (
+    is_post_close_window,
+    is_pre_open_window,
+)
 from ..core.session_calendar import trade_date as _et_trade_date
+from ..core.timezones import get_et
 from ..models import Candle
 
 INTERVAL_MINUTES = {
@@ -102,7 +107,25 @@ def aggregate(
     bucket_vol = 0
     bucket_session = "regular"
     session_anchor: _dt.datetime | None = None
-    last_date: _dt.date | None = None
+    last_seg_key: tuple[_dt.date, int] | None = None
+    et = get_et()
+
+    def _segment_key(d: _dt.datetime) -> tuple[_dt.date, int]:
+        """TradingView-aligned 23/5 segment key ``(trade_date, segment_id)``.
+
+        * ``0`` — pre-open extended ``[21:00 (td - 1), 09:30 (td))``
+        * ``1`` — regular ``[09:30 (td), 16:00 (td))``
+        * ``2`` — post-close extended ``[16:00 (td), 20:00 (td))``
+        """
+        et_d = d.astimezone(et) if (d.tzinfo is not None and et is not None) else d
+        td = _et_trade_date(d)
+        if is_pre_open_window(et_d.hour, et_d.minute):
+            seg = 0
+        elif is_post_close_window(et_d.hour, et_d.minute):
+            seg = 2
+        else:
+            seg = 1
+        return td, seg
 
     def _flush() -> None:
         if bucket_start is None:
@@ -119,14 +142,16 @@ def aggregate(
 
     for c in primary_candles:
         d = c.date
-        date_only = _et_trade_date(d)
-        if date_only != last_date:
-            # New 21:00 ET trade_date session — reset the anchor so 1h
-            # buckets line up with session-open and stay contiguous across
-            # ET/UTC midnight inside a 23/5 session.
+        seg_key = _segment_key(d)
+        seg_changed = seg_key != last_seg_key
+        if seg_changed:
+            # New 21:00 ET trade_date or TradingView session segment
+            # (21:00 pre-open / 09:30 RTH / 16:00 post-close) — reset
+            # the anchor so RTH 1h bars always start cleanly at 09:30
+            # without mixing extended and regular constituents.
             session_anchor = d
-            last_date = date_only
-        # Bucket index relative to today's session anchor.
+            last_seg_key = seg_key
+        # Bucket index relative to the current segment anchor.
         delta_min = int((d - session_anchor).total_seconds() // 60)
         if delta_min < 0:
             delta_min = 0
@@ -134,7 +159,7 @@ def aggregate(
         candidate_start = session_anchor + _dt.timedelta(
             minutes=bucket_idx * tm)
 
-        if bucket_start != candidate_start:
+        if seg_changed or bucket_start != candidate_start:
             _flush()
             bucket_start = candidate_start
             bucket_open = c.open

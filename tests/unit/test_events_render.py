@@ -254,3 +254,30 @@ def test_intraday_rth_only_amc_falls_back_to_last_rth_bar():
     glyphs = build_event_glyphs(view, candles, blind=False)
     assert len(glyphs) == 1
     assert glyphs[0].bar_index == 1  # last RTH bar (15:55 ET)
+
+
+def test_negative_pre_1970_and_overflow_event_timestamps_do_not_crash():
+    """Windows datetime.fromtimestamp raises OSError on negative epochs;
+    pre-1970 or out-of-range event timestamps must be handled cleanly."""
+    from tradinglab.core.timezones import get_et
+    from tradinglab.models import Candle
+
+    et = get_et()
+    candles = [
+        Candle(_dt.datetime(2026, 12, 7, 9, 30, tzinfo=et), 100, 101, 99, 100, 1000, "regular"),
+    ]
+    view = EventsView(
+        past_dividends=[
+            DividendRecord(ex_ts=-86_400_000, symbol="X", amount=0.25, kind="cash", source="t"),
+            DividendRecord(ex_ts=10**19, symbol="X", amount=0.25, kind="cash", source="t"),
+        ],
+        past_earnings=[
+            EarningsRecord(ts=-86_400_000, symbol="X", when="AMC",
+                           eps_estimate=1.0, eps_actual=1.1, source="t"),
+            EarningsRecord(ts=_ms(2026, 12, 7), symbol="X", when="BMO",
+                           eps_estimate=1.0, eps_actual=1.2, source="t"),
+        ],
+    )
+    glyphs = build_event_glyphs(view, candles, blind=False)
+    assert len(glyphs) == 1
+    assert glyphs[0].bar_index == 0

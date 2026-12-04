@@ -24,7 +24,7 @@ Internal: `core.session_calendar.trade_date`, `core.timezones.{get_et, to_et}` (
   - `BMO` earnings, dividends, splits, and untimed earnings anchor to `rth_open_idx` (first `"regular"` bar, `09:30 ET`), falling back to `first_idx` if only overnight bars are present.
   - `AMC` earnings anchor to `amc_idx` (first bar in `[16:00, 21:00)` ET), falling back to `last_rth_idx` (when Extended Hours is off) and then `first_idx`.
   - Daily candles stamped at exact `00:00:00 UTC` keep their calendar date (no 1-day backward shift from UTC→ET conversion) and serve as both `rth_open_idx` and `last_rth_idx`.
-  - Day-resolution event timestamps (`ts_ms % MS_PER_DAY == 0`) preserve their UTC date; intraday event timestamps resolve to their ET wall date.
+  - Day-resolution event timestamps (`ts_ms % MS_PER_DAY == 0`) preserve their UTC date; intraday event timestamps resolve to their ET wall date. Uses epoch-delta arithmetic (`datetime(1970, 1, 1, UTC) + timedelta(milliseconds=ts_ms)`) so pre-1970 negative timestamps work safely on Windows and out-of-range overflows degrade cleanly to `-1`.
 
 ## Invariants
 - Order: past dividends, past earnings, forward earnings, then right-edge badge. Stable.
