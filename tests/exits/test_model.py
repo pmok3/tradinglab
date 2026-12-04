@@ -255,6 +255,25 @@ def test_strategy_default_eod_kill_switch_on():
     s = ExitStrategy(name="x")
     assert s.eod_kill_switch is True
     assert s.eod_offset_min == 5
+    assert s.eod_kill_cutoff == "rth_close"
+
+
+def test_strategy_eod_kill_cutoff_round_trip_and_validation():
+    s = ExitStrategy(name="overnight", eod_kill_cutoff="pause_2000")
+    d = s.to_dict()
+    assert d["eod_kill_cutoff"] == "pause_2000"
+    rt = ExitStrategy.from_dict(d)
+    assert rt.eod_kill_cutoff == "pause_2000"
+    assert validate_strategy(rt) == []
+
+    # Backward compatibility: legacy dict lacking eod_kill_cutoff defaults to rth_close
+    d.pop("eod_kill_cutoff")
+    assert ExitStrategy.from_dict(d).eod_kill_cutoff == "rth_close"
+
+    # Unknown cutoff rejected by validate_strategy
+    bad = ExitStrategy(name="bad", eod_kill_cutoff="midnight")
+    errs = validate_strategy(bad)
+    assert any("eod_kill_cutoff" in e for e in errs)
 
 
 def test_strategy_schema_version_is_current():

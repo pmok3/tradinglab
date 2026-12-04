@@ -461,3 +461,12 @@ def test_bars_to_calendar_days_partial_day_rounds_up() -> None:
 def test_warmup_safety_multiplier_is_15() -> None:
     """Pin the safety multiplier — the spec.md / CLAUDE.md call it out."""
     assert WARMUP_SAFETY_MULTIPLIER == 1.5
+
+
+def test_bars_to_calendar_days_23_5_extended_hours() -> None:
+    """23/5 extended-hours runs have 1380 min/day (276 5m bars, 1380 1m bars),
+    so warmup needs fewer calendar days than RTH-only (390 min/day)."""
+    assert bars_to_calendar_days(1380, "1m", include_extended_hours=True) == 2
+    assert bars_to_calendar_days(1380, "1m", include_extended_hours=False) == 6
+    assert bars_to_calendar_days(276, "5m", include_extended_hours=True) == 2
+    assert bars_to_calendar_days(23, "1h", include_extended_hours=True) == 2

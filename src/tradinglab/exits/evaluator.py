@@ -64,6 +64,7 @@ from ..scanner.engine import make_context
 from .audit import AuditLog
 from .dispatch import ExitTriggerContext, check_trigger_decision
 from .model import (
+    EOD_KILL_CUTOFF_PAUSE,
     ExitLeg,
     ExitStrategy,
     ExitTrigger,
@@ -701,23 +702,41 @@ class ExitEvaluator:
     def _eod_threshold_reached(
         self, strategy: ExitStrategy, bar_dt: datetime
     ) -> bool:
-        """Return True iff ``bar_dt``'s wall-clock is at/after the EOD threshold.
+        """Return True iff ``bar_dt``'s wall-clock is within the EOD kill window.
 
-        Threshold = ``session_close_time - eod_offset_min`` (in the
-        bar's tz). For naive datetimes, treats them as already in the
-        right timezone — the GUI passes localised bar timestamps.
+        Threshold = ``cutoff_time - eod_offset_min`` (in the bar's tz), where
+        ``cutoff_time`` is ``20:00`` when ``strategy.eod_kill_cutoff ==
+        "pause_2000"`` and ``self._session_close_time`` (default ``16:00``)
+        otherwise. Bars at/after ``21:00`` belong to the *next* 23/5
+        ``trade_date`` and never trigger the prior session's EOD kill.
         """
+        from datetime import timedelta
+
         bar_local = bar_dt
+        cutoff_hour = (
+            20
+            if strategy.eod_kill_cutoff == EOD_KILL_CUTOFF_PAUSE
+            else self._session_close_time.hour
+        )
+        cutoff_min = (
+            0
+            if strategy.eod_kill_cutoff == EOD_KILL_CUTOFF_PAUSE
+            else self._session_close_time.minute
+        )
         sess_dt = bar_local.replace(
-            hour=self._session_close_time.hour,
-            minute=self._session_close_time.minute,
+            hour=cutoff_hour,
+            minute=cutoff_min,
             second=0,
             microsecond=0,
         )
-        from datetime import timedelta
-
+        overnight_roll = bar_local.replace(
+            hour=21,
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
         threshold = sess_dt - timedelta(minutes=strategy.eod_offset_min)
-        return bar_local >= threshold
+        return threshold <= bar_local < overnight_roll
 
     def _fire_eod_kill(
         self, att: _Attachment, pos: Position, bar: Bar

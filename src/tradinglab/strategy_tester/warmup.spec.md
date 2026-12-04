@@ -1,6 +1,6 @@
 # `strategy_tester/warmup.py`
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 Compute the minimum warmup-bar requirement for every indicator referenced
 by an EntryStrategy + ExitStrategy pair, so the runner can pre-load enough
@@ -47,9 +47,10 @@ be fully hydrated by Day 1 of the active backtest period.
   ~14 hand-rolled recursions now consolidated into `scanner.model`)
   rather than its own recursion; behavior unchanged — still returns
   `[]` for `None` and still skips literal / builtin refs.
-- `bars_to_calendar_days(bars, interval) -> int` — converts bars at
+- `bars_to_calendar_days(bars, interval, *, include_extended_hours=False) -> int` — converts bars at
   the given interval to a calendar-day window for the fetch range:
-  - intraday (`1m`/`5m`/`15m`/`30m`/`1h`): `ceil(bars / bars_per_RTH_day) × 1.5`
+  - intraday (`1m`/`5m`/`15m`/`30m`/`1h`): `ceil(bars / bars_per_day) × 1.5`
+    using 390 min/day for RTH-only or 1380 min/day when `include_extended_hours=True`
   - `1d`: `ceil(bars × 1.5)`
   - `1w`: `bars × 7`
   Returns `≥ 1` whenever `bars > 0`.

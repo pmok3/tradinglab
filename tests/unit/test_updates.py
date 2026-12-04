@@ -130,6 +130,38 @@ def test_check_now_rth_suppression(monkeypatch) -> None:
     assert result.status in {"up_to_date", "available"}
 
 
+def test_is_rth_now_false_on_market_holiday(monkeypatch, tmp_path) -> None:
+    """A weekday market holiday must NOT suppress update checks."""
+    from datetime import date, datetime
+
+    from tradinglab.core import market_holidays as mh
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    if et is None:
+        pytest.skip("tzdata unavailable")
+    monkeypatch.setenv("TRADINGLAB_DATA_DIR", str(tmp_path))
+    mh.set_holiday_calendar(mh.HolidayCalendar(
+        closed_dates=frozenset({date(2026, 1, 19)}),
+        fetched_at_utc="2026-01-15T00:00:00Z",
+        source="test",
+        years=(2026,),
+    ))
+    real = datetime
+
+    class _FakeDT(real):
+        @classmethod
+        def now(cls, tz=None):
+            fixed = real(2026, 1, 19, 11, 0, tzinfo=et)
+            return fixed if tz is None else fixed.astimezone(tz)
+
+    monkeypatch.setattr("datetime.datetime", _FakeDT)
+    try:
+        assert updates_mod._is_rth_now() is False
+    finally:
+        mh.reset_holiday_calendar()
+
+
 @pytest.mark.parametrize(
     "tag, expected",
     [

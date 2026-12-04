@@ -1215,6 +1215,16 @@ class ChartApp(
         except Exception:  # noqa: BLE001
             pass
 
+        # Low-frequency background market-holiday refresh (disk-cached
+        # under %LOCALAPPDATA%\TradingLab\market_holidays.json; never
+        # blocks startup and never runs under pytest).
+        try:
+            if not os.environ.get("PYTEST_CURRENT_TEST"):
+                from .core import market_holidays as _mh
+                _mh.refresh_if_needed_async()
+        except Exception:  # noqa: BLE001
+            pass
+
         # Recurring watchlist poll loop. Re-arms scheduler watchlist tiers every
         # ``watchlist_poll_interval_sec`` seconds during RTH (5× outside RTH)
         # and refreshes signal/event columns. Set the interval to 0 to disable.
@@ -3709,29 +3719,22 @@ class ChartApp(
 
     @staticmethod
     def _intraday_session_open(now_s: float) -> bool:
-        """True if ``now_s`` (UTC epoch) is inside the US extended-hours
-        intraday session (Mon–Fri 04:00–20:00 ET).
+        """True if ``now_s`` (UTC epoch) is inside active 23/5 U.S. equity hours.
 
-        Used by ``_cache_is_stale`` to short-circuit staleness for
-        intraday bars: outside this window no new bars can be issued,
-        so the cache is fresh by definition. Holiday handling is
-        intentionally absent — at worst a market holiday causes one
-        redundant HTTP fetch whose merge is a no-op.
+        Delegates to :func:`core.session_calendar.is_market_open_now` with
+        ``include_extended=True`` (Sun 21:00 – Fri 20:00 ET, excluding the
+        20:00–21:00 daily pause, weekends, and cached market holidays).
+        Conservatively returns ``True`` when ``tzdata`` is unavailable.
         """
         try:
+            from .core.session_calendar import is_market_open_now
             from .core.timezones import ET
             if ET is None:
                 return True
             et = datetime.fromtimestamp(now_s, ET)
         except Exception:  # noqa: BLE001
-            # No tzdata: fall back to UTC offset estimate (-5h naïve).
-            # Conservative: treat unknown as "open" so we don't silently
-            # serve stale data when zoneinfo is missing on the host.
             return True
-        if et.weekday() >= 5:  # Sat/Sun
-            return False
-        minutes = et.hour * 60 + et.minute
-        return 4 * 60 <= minutes < 20 * 60
+        return is_market_open_now(include_extended=True, now=et)
 
     def _view_pin_tickers(self) -> set[str]:
         """Tickers whose cache entries must NOT be LRU-evicted: the active

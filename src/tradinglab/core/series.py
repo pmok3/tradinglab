@@ -126,11 +126,7 @@ class SeriesArrays:
         t = self._tooltip_cache.get(idx)
         if t is None:
             c = self._candles[idx]
-            tag = ""
-            if c.session == "pre":
-                tag = "[PRE] "
-            elif c.session == "post":
-                tag = "[POST] "
+            tag = "[EXT] " if c.session == "extended" else ""
             t = (f"{tag}{self._format_date(c)}\n"
                  f"O: {c.open:,.2f}\n"
                  f"H: {c.high:,.2f}\n"

@@ -85,7 +85,7 @@ class Bars:
     volume                 : np.ndarray  (float64, shape (n,))
     timestamps             : np.ndarray  (datetime64[ns], shape (n,))
     session                : np.ndarray  (object, shape (n,)) — tags
-                                          ``"regular" | "pre" | "post" | "gap"``
+                                          ``"regular" | "extended" | "gap"``
     candles                : Optional[List[Candle]]
                                           back-reference for fallback paths
     """
@@ -98,6 +98,7 @@ class Bars:
     timestamps: np.ndarray
     session: np.ndarray
     candles: list[Candle] | None = field(default=None, repr=False, compare=False)
+    tz_aware: bool = field(default=True, repr=False, compare=False)
 
     def __len__(self) -> int:
         return int(self.close.size)
@@ -148,6 +149,7 @@ class Bars:
             timestamps=ts.view("datetime64[ns]"),
             session=session,
             candles=list(candles) if not isinstance(candles, list) else candles,
+            tz_aware=bool(candles[0].date.tzinfo is not None),
         )
 
     @classmethod
@@ -187,9 +189,13 @@ class Bars:
         # Volume is always float64 in Bars; tolerate int64 input.
         if volume.dtype != np.float64:
             volume = volume.astype(np.float64)
+        tz_aware = True
+        if candles:
+            tz_aware = bool(candles[0].date.tzinfo is not None)
         return cls(
             open=open, high=high, low=low, close=close, volume=volume,
             timestamps=timestamps, session=session, candles=candles,
+            tz_aware=tz_aware,
         )
 
     # ------------------------------------------------------------------

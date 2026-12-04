@@ -1208,14 +1208,14 @@ def check_d8_scheduler_aligns_to_bar_close(app) -> None:
     # target = 10:35 + 5s = 10:35:05; now = 10:30:10 → 295s → 295_000 ms
     assert 290_000 <= delay_ms <= 300_000, f"case2 delay={delay_ms}"
 
-    # Case 3: weekend → postpone to Monday 04:00 ET extended open.
+    # Case 3: weekend → postpone to Sunday 21:00 ET 23/5 extended open.
     now_et = dt.datetime(2025, 6, 14, 11, 0, 0, tzinfo=ET)  # Saturday
     last_bar = dt.datetime(2025, 6, 13, 15, 55, 0, tzinfo=ET)  # Fri 15:55
     delay_ms = _compute_fetch_delay_ms(
         "5m", last_bar.timestamp(), now_et.timestamp(), True, 30_000)
-    # Expected target: Mon 2025-06-16 04:00 ET
-    mon_open = dt.datetime(2025, 6, 16, 4, 0, 0, tzinfo=ET)
-    expected_ms = int((mon_open - now_et).total_seconds() * 1000)
+    # Expected target: Sun 2025-06-15 21:00 ET (23/5 weekly open)
+    sun_open = dt.datetime(2025, 6, 15, 21, 0, 0, tzinfo=ET)
+    expected_ms = int((sun_open - now_et).total_seconds() * 1000)
     assert abs(delay_ms - expected_ms) < 2000, (
         f"case3 delay={delay_ms} expected~{expected_ms}")
 
@@ -8059,7 +8059,7 @@ def check_d45_prepost_toggle_rescales_drilldown(app) -> None:
                 out.append(Candle(
                     date=t0 + timedelta(minutes=5 * i),
                     open=99.0, high=99.5, low=98.5, close=99.2,
-                    volume=10, session="pre",
+                    volume=10, session="extended",
                 ))
             t1 = day.replace(hour=9, minute=30)
             for i in range(REG):
@@ -8074,7 +8074,7 @@ def check_d45_prepost_toggle_rescales_drilldown(app) -> None:
                 out.append(Candle(
                     date=t2 + timedelta(minutes=5 * i),
                     open=101.0, high=101.5, low=100.5, close=101.2,
-                    volume=10, session="post",
+                    volume=10, session="extended",
                 ))
         return out
 
@@ -8364,10 +8364,15 @@ def check_d47_cache_stale_session_aware(app) -> None:
         assert appmod.ChartApp._intraday_session_open(tue_open), (
             "Tuesday 10am ET must be reported open"
         )
-        # Tuesday 2024-06-11 02:00 UTC = previous-day 22:00 ET → closed.
-        tue_closed = datetime(2024, 6, 11, 2, 0, tzinfo=timezone.utc).timestamp()
-        assert not appmod.ChartApp._intraday_session_open(tue_closed), (
-            "Tuesday 22:00 prev-day ET must be reported closed"
+        # Monday 2024-06-10 22:00 EDT = Tuesday 02:00 UTC → OPEN under 23/5!
+        mon_overnight = datetime(2024, 6, 11, 2, 0, tzinfo=timezone.utc).timestamp()
+        assert appmod.ChartApp._intraday_session_open(mon_overnight), (
+            "Monday 22:00 ET overnight session must be reported open under 23/5"
+        )
+        # Monday 2024-06-10 20:30 EDT = Tuesday 00:30 UTC → daily pause (closed).
+        mon_pause = datetime(2024, 6, 11, 0, 30, tzinfo=timezone.utc).timestamp()
+        assert not appmod.ChartApp._intraday_session_open(mon_pause), (
+            "Monday 20:30 ET daily maintenance pause must be reported closed"
         )
     finally:
         appmod.time.time = real_time
@@ -9836,21 +9841,20 @@ def check_d58_anchored_vwap(app) -> None:
     assert all(np.isnan(out_c["avwap"][:3])), "C: pre-anchor must be NaN even with tz-aware candles"
     assert np.isfinite(out_c["avwap"][3]), "C: anchor bar must produce a finite avwap with tz-aware candles"
 
-    # ---- D: pre/post bars skipped ----
+    # ---- D: extended-hours bars contribute once anchored (23/5 model) ----
     candles_d = []
     for i in range(8):
-        sess = "pre" if i < 2 else ("post" if i >= 6 else "regular")
+        sess = "extended" if (i < 2 or i >= 6) else "regular"
         candles_d.append(mk(base + timedelta(minutes=i), 100.0 + i, sess=sess))
-    # Anchor at the first regular bar (idx 2); pre/post bars must be
-    # skipped regardless. (Blank anchors no longer auto-start — they
-    # read "Not set".)
+    # Anchor at idx 2 (first regular bar): pre-anchor bars remain NaN, and
+    # once anchored AVWAP continues across regular AND extended bars.
     d_ind = AnchoredVWAP(anchor_ts=_strip_tz(candles_d[2].date).isoformat())
     out_d = d_ind.compute(candles_d)
     assert np.isnan(out_d["avwap"][0]) and np.isnan(out_d["avwap"][1]), \
-        "D: pre-market bars must not contribute"
-    assert np.isfinite(out_d["avwap"][2]), "D: first regular bar must start the cumulation"
-    assert np.isnan(out_d["avwap"][6]) and np.isnan(out_d["avwap"][7]), \
-        "D: post-market bars must produce NaN"
+        "D: pre-anchor extended bars must remain NaN"
+    assert np.isfinite(out_d["avwap"][2]), "D: anchor bar must start the cumulation"
+    assert np.isfinite(out_d["avwap"][6]) and np.isfinite(out_d["avwap"][7]), \
+        "D: post-anchor extended bars must continue accumulating (23/5 model)"
 
     # ---- E: daily bars work ----
     daily_base = datetime(2026, 1, 5, 16, 0)
@@ -9931,19 +9935,12 @@ def check_d58_anchored_vwap(app) -> None:
              if candles_live[i].session == "regular"),
             None,
         )
-        target_pre = next(
+        target_ext = next(
             (i for i in range(0, len(candles_live))
-             if candles_live[i].session == "pre"),
+             if candles_live[i].session == "extended"
+             and not getattr(candles_live[i], "is_gap", False)),
             None,
         )
-        target_pre_next_reg = None
-        if target_pre is not None:
-            target_pre_next_reg = next(
-                (j for j in range(target_pre, len(candles_live))
-                 if candles_live[j].session == "regular"
-                 and not getattr(candles_live[j], "is_gap", False)),
-                None,
-            )
 
         class _Evt:
             pass
@@ -9981,12 +9978,12 @@ def check_d58_anchored_vwap(app) -> None:
             assert cfg_after.params.get("bands") == "off", \
                 "F.2: bands must be preserved across pick"
 
-        # F.3: pre-bar click snaps forward to first regular bar.
-        if target_pre is not None and target_pre_next_reg is not None:
+        # F.3: extended-hours bar click anchors directly on that bar (23/5 model).
+        if target_ext is not None:
             app._begin_anchor_pick(cfg.id)
             ev = _Evt()
             ev.inaxes = price_ax
-            ev.xdata = float(target_pre + offset)
+            ev.xdata = float(target_ext + offset)
             ev.ydata = 0.0
             ev.button = 1
             ev.x = 0
@@ -9994,11 +9991,11 @@ def check_d58_anchored_vwap(app) -> None:
             ev.dblclick = False
             app._handle_anchor_pick_click(ev)
             cfg_after = mgr.get(cfg.id)
-            expected_snap = _strip_tz(candles_live[target_pre_next_reg].date).isoformat()
+            expected_ext = _strip_tz(candles_live[target_ext].date).isoformat()
             sym_f3 = (app._slot_symbol("primary") or "")
-            assert resolve_anchor_ts(cfg_after.params, sym_f3) == expected_snap, (
-                f"F.3: pre-bar click must snap to first regular; expected "
-                f"{expected_snap}, got {resolve_anchor_ts(cfg_after.params, sym_f3)!r}")
+            assert resolve_anchor_ts(cfg_after.params, sym_f3) == expected_ext, (
+                f"F.3: extended-bar click must anchor directly; expected "
+                f"{expected_ext}, got {resolve_anchor_ts(cfg_after.params, sym_f3)!r}")
 
         # F.4: missed click (xdata far from any bar center) keeps mode armed.
         if target_reg is not None:
@@ -12533,10 +12530,9 @@ def check_g4_live_heatmap(app) -> None:
         assert win._freshness_note("AAA") == ""
 
         # The title states the market state so a closed map isn't
-        # mistaken for a live one.
+        # mistaken for a live one (23/5 states: OPEN / EXTENDED / CLOSED).
         title = win._header.cget("text")
-        assert any(s in title for s in ("OPEN", "CLOSED", "PRE-MARKET",
-                                        "AFTER HOURS")), \
+        assert any(s in title for s in ("OPEN", "EXTENDED", "CLOSED")), \
             f"live title should carry the market state: {title!r}"
 
         # Re-opening focuses the same singleton rather than stacking.
@@ -18663,14 +18659,14 @@ def check_b45_vwap_session_anchored(app) -> None:
         )
 
     day1 = [
-        mk(0, 13, 0,  ohlc=(99, 99, 99, 99),    vol=500, sess="pre"),
+        mk(0, 13, 0,  ohlc=(99, 99, 99, 99),    vol=500, sess="extended"),
         mk(0, 14, 30, ohlc=(100, 102, 99, 101), vol=1000),
         mk(0, 14, 35, ohlc=(101, 103, 100, 102), vol=2000),
         mk(0, 14, 40, ohlc=(102, 104, 101, 103), vol=1500),
         mk(0, 14, 45, ohlc=(103, 105, 102, 104), vol=1200),
         mk(0, 14, 50, ohlc=(104, 106, 103, 105), vol=800),
         mk(0, 14, 55, ohlc=(105, 107, 104, 106), vol=900),
-        mk(0, 21, 0,  ohlc=(110, 111, 109, 110), vol=300, sess="post"),
+        mk(0, 21, 0,  ohlc=(110, 111, 109, 110), vol=300, sess="extended"),
     ]
     day2 = [
         mk(1, 14, 30, ohlc=(120, 122, 119, 121), vol=2200),
@@ -18689,52 +18685,48 @@ def check_b45_vwap_session_anchored(app) -> None:
         return (c.high + c.low + c.close) / 3.0
 
     # Index map for clarity.
-    pre_idx = 0
-    d1_first = 1
-    d1_last  = 6  # last regular bar of day 1 (index of mk(0,14,55,...))
+    ext_open_idx = 0
     post_idx = 7
     d2_first = 8
     d2_last  = 13
 
-    # --- E: pre/post bars are NaN and don't contribute -------------------
-    assert _np.isnan(out[pre_idx]),  "pre-market bar must be NaN"
-    assert _np.isnan(out[post_idx]), "post-market bar must be NaN"
+    # --- E: extended bars participate when present on the chart (23/5 model) ---
+    assert _np.isfinite(out[ext_open_idx]), "extended pre-open bar must contribute"
+    assert _np.isfinite(out[post_idx]),     "extended post-close bar must contribute"
 
-    # --- D: first regular bar of each session = typical price -----------
-    assert _np.isclose(out[d1_first], typ(candles[d1_first])), (
-        f"day1 first VWAP {out[d1_first]} != typical {typ(candles[d1_first])}"
+    # --- D: first bar of each 21:00 ET trade_date = typical price -----------
+    assert _np.isclose(out[ext_open_idx], typ(candles[ext_open_idx])), (
+        f"day1 first VWAP {out[ext_open_idx]} != typical {typ(candles[ext_open_idx])}"
     )
     assert _np.isclose(out[d2_first], typ(candles[d2_first])), (
         f"day2 first VWAP {out[d2_first]} != typical {typ(candles[d2_first])}"
     )
 
     # Day-2 first must NOT equal the day-1 tail (proves session reset).
-    assert not _np.isclose(out[d2_first], out[d1_last]), (
+    assert not _np.isclose(out[d2_first], out[post_idx]), (
         "VWAP must reset at day boundary"
     )
 
-    # End-of-day reference: VWAP on the last regular bar equals
-    # Σ(typ·v) / Σ(v) over that day's regular bars only.
+    # End-of-day reference: VWAP on the last bar of each session equals
+    # Σ(typ·v) / Σ(v) over all non-gap bars in that session.
     def ref_vwap(bars):
         num = sum(typ(c) * c.volume for c in bars)
         den = sum(c.volume for c in bars)
         return num / den
 
-    d1_regular = [c for c in day1 if c.session == "regular"]
-    d2_regular = day2  # all regular
-    assert _np.isclose(out[d1_last], ref_vwap(d1_regular)), (
-        f"day1 EOD VWAP {out[d1_last]} != reference {ref_vwap(d1_regular)}"
+    assert _np.isclose(out[post_idx], ref_vwap(day1)), (
+        f"day1 EOD VWAP {out[post_idx]} != reference {ref_vwap(day1)}"
     )
-    assert _np.isclose(out[d2_last], ref_vwap(d2_regular)), (
-        f"day2 EOD VWAP {out[d2_last]} != reference {ref_vwap(d2_regular)}"
+    assert _np.isclose(out[d2_last], ref_vwap(day2)), (
+        f"day2 EOD VWAP {out[d2_last]} != reference {ref_vwap(day2)}"
     )
 
     # Within-day VWAP must lie within [min(typ), max(typ)] of bars
     # contributing so far.
-    typs_d1 = [typ(c) for c in d1_regular]
+    typs_d1 = [typ(c) for c in day1]
     cum_min = min(typs_d1)
     cum_max = max(typs_d1)
-    for i, v in enumerate(out[d1_first:d1_last + 1]):
+    for i, v in enumerate(out[ext_open_idx:post_idx + 1]):
         assert cum_min - 1e-6 <= v <= cum_max + 1e-6, (
             f"day1 VWAP[{i}]={v} outside [{cum_min}, {cum_max}]"
         )
@@ -18819,18 +18811,21 @@ def check_b45_vwap_session_anchored(app) -> None:
     )
 
     # --- L: sandbox-style incremental == one-shot -----------------------
+    # Note: a 1-bar slice has no inter-bar delta so is_intraday_np returns
+    # False; parity holds for every prefix of length >= 2 (i = 2..len).
     one_shot = VWAP().compute(candles)["vwap"]
     incremental_last = []
-    for i in range(1, len(candles) + 1):
+    for i in range(2, len(candles) + 1):
         v = VWAP().compute(candles[:i])["vwap"]
         incremental_last.append(v[-1])
     incremental_last = _np.asarray(incremental_last, dtype=_np.float64)
+    one_shot_tail = one_shot[1:]
     # Compare NaN pattern + finite values.
-    assert _np.array_equal(_np.isnan(one_shot), _np.isnan(incremental_last)), (
+    assert _np.array_equal(_np.isnan(one_shot_tail), _np.isnan(incremental_last)), (
         "incremental NaN pattern must match one-shot"
     )
-    f = ~_np.isnan(one_shot)
-    assert _np.allclose(one_shot[f], incremental_last[f]), (
+    f = ~_np.isnan(one_shot_tail)
+    assert _np.allclose(one_shot_tail[f], incremental_last[f]), (
         "incremental VWAP values must match one-shot (sandbox replay parity)"
     )
 
@@ -21363,6 +21358,101 @@ def check_d85_sandbox_feed_warms_watchlist(app) -> None:
             app._full_cache.pop((PINNED_SRC, TICKER, itv), None)
             app._full_cache.pop((PINNED_SRC, REF, itv), None)
         _clear_cache_for_tests()
+
+
+def check_d95_23_5_extended_hours_and_sandbox_skip_rth(app) -> None:
+    """23/5 Extended Hours rendering + SandboxPanel 'Skip to 09:30 Open' button.
+
+    Verifies end-to-end GUI wiring for the 23/5 migration:
+      1. Toolbar Extended Hours toggle renders Sunday 21:00 ET overnight +
+         Monday 09:30 ET RTH + Monday 16:00 ET post-close bars with two
+         clock-derived shading tints, unified [EXT] hover prefix, and a
+         single 21:00 ET X-axis session start.
+      2. SandboxPanel mounts 'Skip to 09:30 Open' and clicking it jumps a
+         23/5 replay from Sunday 21:00 ET directly to Monday 09:30 ET.
+    """
+    import tkinter as tk
+    from datetime import date as _date
+    from datetime import datetime as _dt
+
+    from tradinglab.backtest.replay import SandboxController
+    from tradinglab.backtest.session import ENGINE_VERSION, SessionSpec
+    from tradinglab.core.timezones import get_et, to_et
+    from tradinglab.gui.sandbox_panel import SandboxPanel
+    from tradinglab.models import Candle
+
+    et = get_et()
+    candles_23_5 = [
+        # Friday Dec 4 lookback (RTH)
+        Candle(_dt(2026, 12, 4, 9, 30, tzinfo=et), 99, 100, 98, 99.5, 1000, "regular"),
+        Candle(_dt(2026, 12, 4, 15, 55, tzinfo=et), 99.5, 100.5, 99, 100, 1000, "regular"),
+        # Monday Dec 7 trade_date: starts Sunday Dec 6 21:00 ET
+        Candle(_dt(2026, 12, 6, 21, 0, tzinfo=et), 100, 101, 99.5, 100.5, 200, "extended"),
+        Candle(_dt(2026, 12, 7, 8, 0, tzinfo=et), 100.5, 101.5, 100, 101, 300, "extended"),
+        Candle(_dt(2026, 12, 7, 9, 30, tzinfo=et), 101, 102, 100.5, 101.5, 1000, "regular"),
+        Candle(_dt(2026, 12, 7, 15, 55, tzinfo=et), 101.5, 102.5, 101, 102, 1000, "regular"),
+        Candle(_dt(2026, 12, 7, 16, 0, tzinfo=et), 102, 103, 101.5, 102.5, 250, "extended"),
+    ]
+
+    # 1. Verify binary Extended Hours rendering (2 tints + 21:00 session start)
+    from tradinglab.gui.x_axis_locator import _adaptive_x_locator_class
+    loc = _adaptive_x_locator_class()("primary", app, "5m")
+    starts = loc._session_starts(candles_23_5)
+    assert starts == [0, 2], f"expected 21:00 ET trade_date starts [0, 2], got {starts}"
+
+    # 2. Verify SandboxPanel 'Skip to 09:30 Open' button jumps Sun 21:00 -> Mon 09:30 ET
+    pre_sb = app._sandbox
+    pre_panel = app._sandbox_panel
+    ctl = SandboxController(app=app)
+    host = None
+    try:
+        spec = SessionSpec(
+            deck_seed=1, tickers=("SPY",), start_clock_iso="",
+            slippage_bps=0.0, commission=0.0,
+            engine_version=ENGINE_VERSION, starting_cash=10_000.0,
+        )
+        ctl.start_session(
+            spec=spec,
+            session_date=_date(2026, 12, 7),
+            interval="5m",
+            reference_symbol="SPY",
+            reference_candles=candles_23_5,
+            lookback_days=1,
+            include_extended=True,
+            display_intervals=["5m"],
+        )
+        app._sandbox = ctl
+        host = tk.Toplevel(app)
+        panel = SandboxPanel(host, controller=ctl)
+        app._sandbox_panel = panel
+        _pump(app, 0.05)
+
+        assert hasattr(panel, "_skip_rth_btn"), "SandboxPanel must expose _skip_rth_btn"
+        start_et = to_et(ctl.clock_ts())
+        assert (start_et.hour, start_et.minute) == (21, 0), (
+            f"23/5 session must open at Sun 21:00 ET, got {start_et}"
+        )
+        panel._on_skip_to_rth_open()
+        _pump(app, 0.05)
+        landed_et = to_et(ctl.clock_ts())
+        assert (landed_et.hour, landed_et.minute) == (9, 30), (
+            f"Skip to 09:30 Open must land on Mon 09:30 ET, got {landed_et}"
+        )
+    finally:
+        try:
+            if ctl.is_active():
+                ctl.end_session()
+        except Exception:  # noqa: BLE001
+            pass
+        app._sandbox = pre_sb
+        app._sandbox_panel = pre_panel
+        if host is not None:
+            try:
+                host.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+        _pump(app, 0.05)
+    print("  [OK] §d95 23/5 Extended Hours + Sandbox Skip to 09:30 Open")
 
 
 def check_e0_disk_cache_persist(app) -> None:
@@ -24152,6 +24242,7 @@ def _run_all_checks(app) -> None:
     check_d83_entries_scanner_alert_renders_scanner_id_entry(app)
     check_d84_targeted_intraday_fetch(app)
     check_d85_sandbox_feed_warms_watchlist(app)
+    check_d95_23_5_extended_hours_and_sandbox_skip_rth(app)
     check_e0_disk_cache_persist(app)
 
 
@@ -24557,6 +24648,8 @@ def _build_check_sequence():
          check_d84_targeted_intraday_fetch),
         ("check_d85_sandbox_feed_warms_watchlist",
          check_d85_sandbox_feed_warms_watchlist),
+        ("check_d95_23_5_extended_hours_and_sandbox_skip_rth",
+         check_d95_23_5_extended_hours_and_sandbox_skip_rth),
         ("check_e0_disk_cache_persist", check_e0_disk_cache_persist),
     ]
     return seq

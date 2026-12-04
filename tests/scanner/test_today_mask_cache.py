@@ -40,13 +40,14 @@ def _make_candles(n: int, *, start: datetime, interval_min: int = 5,
 # ---------------------------------------------------------------------------
 
 
-def _reference_mask(b: BarsNp, i: int) -> np.ndarray | None:
-    """Pre-cache reference implementation (recomputes astype each call)."""
-    if i < 0 or i >= b.timestamps.size:
+def _reference_mask(candles: list[Candle], i: int) -> np.ndarray | None:
+    """Scalar reference implementation using canonical 21:00 ET trade_date."""
+    from tradinglab.core.session_calendar import trade_date
+
+    if i < 0 or i >= len(candles):
         return None
-    today = b.timestamps[i].astype("datetime64[D]")
-    days = b.timestamps.astype("datetime64[D]")
-    mask = days == today
+    today = trade_date(candles[i].date)
+    mask = np.array([trade_date(c.date) == today for c in candles], dtype=bool)
     mask[i + 1:] = False
     return mask
 
@@ -55,16 +56,16 @@ def test_today_mask_single_day_matches_reference():
     candles = _make_candles(8, start=datetime(2026, 5, 4, 9, 30, tzinfo=timezone.utc))
     b = BarsNp.from_candles(candles)
     for i in range(len(b)):
-        np.testing.assert_array_equal(_today_mask(b, i), _reference_mask(b, i))
+        np.testing.assert_array_equal(_today_mask(b, i), _reference_mask(candles, i))
 
 
 def test_today_mask_multi_day_matches_reference():
-    # 3 days × 5 bars/day spaced 5 hours apart (forces day rollover).
+    # 3 days × 5 bars/day spaced 5 hours apart (forces 21:00 ET day rollover).
     candles = _make_candles(15, start=datetime(2026, 5, 4, 9, 30, tzinfo=timezone.utc),
                             interval_min=5 * 60)
     b = BarsNp.from_candles(candles)
     for i in range(len(b)):
-        np.testing.assert_array_equal(_today_mask(b, i), _reference_mask(b, i))
+        np.testing.assert_array_equal(_today_mask(b, i), _reference_mask(candles, i))
 
 
 def test_today_mask_empty_bars_returns_none():
@@ -79,7 +80,7 @@ def test_today_mask_last_bar_of_multi_day():
     b = BarsNp.from_candles(candles)
     last = len(b) - 1
     mask = _today_mask(b, last)
-    ref = _reference_mask(b, last)
+    ref = _reference_mask(candles, last)
     np.testing.assert_array_equal(mask, ref)
     # No look-ahead past last (trivially true at last index).
     assert mask.sum() >= 1
@@ -118,12 +119,14 @@ def test_days_for_cache_miss_different_bars_objects():
 
 
 def test_days_for_content_correct():
-    """Cached array must equal astype('datetime64[D]') of timestamps."""
+    """Cached array must equal canonical 21:00 ET trade_date (datetime64[D])."""
+    from tradinglab.indicators.sessions import trade_date_ints_np
+
     _days_cache.clear()
     candles = _make_candles(12, start=datetime(2026, 5, 4, 9, 30, tzinfo=timezone.utc),
                             interval_min=4 * 60)
     b = BarsNp.from_candles(candles)
-    expected = b.timestamps.astype("datetime64[D]")
+    expected = trade_date_ints_np(b).astype("datetime64[D]")
     np.testing.assert_array_equal(_days_for(b), expected)
 
 
@@ -185,7 +188,7 @@ def test_session_day_arrays_bars_since_open_handles_premarket_prefix():
     pre = _make_candles(
         2,
         start=datetime(2026, 5, 4, 8, 0, tzinfo=timezone.utc),
-        session="pre",
+        session="extended",
     )
     reg = _make_candles(
         3,

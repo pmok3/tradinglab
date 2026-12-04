@@ -255,7 +255,7 @@ def test_compute_patches_rth_only_filters_extended_hours():
     pre = [Candle(
         date=_utc(2026, 1, 25, 13, 0),
         open=100.0, high=100.5, low=99.5, close=100.1,
-        volume=999_999, session="pre",
+        volume=999_999, session="extended",
     )]
     intraday = pre + rth
     cutoff = _utc(2026, 1, 25, 22, 0)  # 17:00 ET post-close

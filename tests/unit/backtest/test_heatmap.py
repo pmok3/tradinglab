@@ -292,3 +292,17 @@ def test_apply_colors_non_mutation_and_fill():
     assert model.universe_id == "sp500"
     assert model.clip_pct == 3.0
     assert model.as_of_ts == _epoch(2020, 6, 1)
+
+
+def test_session_date_of_uses_canonical_2100_et_trade_date():
+    from datetime import date
+
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    # Mon Dec 7 19:55 EST = Tue Dec 8 00:55 UTC -> STILL Monday Dec 7 trade_date!
+    mon_post = int(datetime(2026, 12, 7, 19, 55, tzinfo=et).timestamp())
+    assert H.session_date_of(mon_post) == date(2026, 12, 7)
+    # Mon Dec 7 21:00 EST -> rolls to Tuesday Dec 8 trade_date!
+    tue_open = int(datetime(2026, 12, 7, 21, 0, tzinfo=et).timestamp())
+    assert H.session_date_of(tue_open) == date(2026, 12, 8)

@@ -1,12 +1,12 @@
 # data/synthetic_source.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Offline random-walk data source. Used for development, smoke tests, and as the history bootstrap for the synthetic streaming source (which needs seed bars that don't collide with its own in-progress rollover bar).
 
 ## Public API
-- `fetch_synthetic_data(ticker="AMD", interval="1d") -> Optional[List[Candle]]` — generates a random-walk OHLCV series. Intraday: bars across full 04:00–20:00 ET window per weekday, session-tagged, ~60 days (7 for 1m). Daily+: ~500 bars. Seed is `hash((ticker, interval)) & 0xFFFFFFFF`, so a given symbol is reproducible within one Python hash-seed/process, but not guaranteed across separate interpreter launches.
+- `fetch_synthetic_data(ticker="AMD", interval="1d") -> Optional[List[Candle]]` — generates a random-walk OHLCV series. Intraday: bars across the full 23/5 schedule (`(day - 1) 21:00` → `day 20:00` ET for each Mon–Fri `trade_date`, including Sunday `21:00–23:59` ET and omitting the daily `20:00–21:00` pause and weekend close), binary session-tagged (`"regular"` / `"extended"`), ~60 days (7 for 1m). Daily+: ~500 bars. Seed is `hash((ticker, interval)) & 0xFFFFFFFF`, so a given symbol is reproducible within one Python hash-seed/process, but not guaranteed across separate interpreter launches.
 - `fetch_synthetic_stream_bootstrap(ticker, interval) -> Optional[List[Candle]]` — same as `fetch_synthetic_data`, but for intraday intervals truncates any bars whose start timestamp is ≥ the current interval boundary. The streaming source opens a fresh in-progress bar at the current boundary; truncation here prevents a rollover collision at that timestamp.
 
 ## Dependencies
@@ -26,7 +26,7 @@ Offline random-walk data source. Used for development, smoke tests, and as the h
 
 ## Invariants
 - Same `(ticker, interval)` → identical output within one interpreter process / hash seed. Separate launches may differ because Python randomizes `hash()`.
-- All intraday bars fall within `[04:00, 20:00)` ET on a weekday, with correct `session` tags.
+- All intraday bars fall within the active 23/5 schedule (Sunday `21:00` → Friday `20:00` ET, excluding `[20:00, 21:00)` daily pause and Saturday), with binary `"regular"` / `"extended"` session tags.
 - `fetch_synthetic_stream_bootstrap` on intraday interval returns `max(date) < floor_to_interval(now, step_min)`.
 - Non-intraday intervals fall through to `fetch_synthetic_data` unchanged (streaming is a no-op for daily+).
 - Prices are strictly positive (`low >= 0.01`).

@@ -30,7 +30,7 @@ def _intraday_candles(days: int = 12, seed: int = 5,
                 t = dt.datetime.combine(day, dt.time(9, 0)) + dt.timedelta(minutes=5 * i)
                 out.append(Candle(
                     date=t, open=100.0, high=100.5, low=99.5, close=100.1,
-                    volume=rng.randint(50, 200), session="pre",
+                    volume=rng.randint(50, 200), session="extended",
                 ))
         for i in range(78):  # 6.5h regular
             t = dt.datetime.combine(day, dt.time(9, 30)) + dt.timedelta(minutes=5 * i)

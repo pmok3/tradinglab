@@ -1,6 +1,6 @@
 # gui/x_axis_locator.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -49,8 +49,10 @@ crossings (day → month → year).
   `id(candles)` median bar-second.
 - `_last_period: tuple` — read by formatter.
 - `_TARGET: int = 12`.
-- `_session_starts(cs) -> list[int]` — index of each session's first
-  bar (index 0 always counts). Cached per `id(candles)`.
+- `_session_starts(cs) -> list[int]` — index of each canonical ET
+  `trade_date`'s first bar (21:00 ET roll; index 0 always counts). Eliminates
+  midnight splits and phantom Sunday sessions on 23/5 charts. Cached per
+  `id(candles)`.
 - `_bars_per_day(cs) -> int | None` — **modal** bar count between
   session starts; `None` when fewer than two complete sessions exist
   (a single continuous run, e.g. the smoke fixture). Mode rather than

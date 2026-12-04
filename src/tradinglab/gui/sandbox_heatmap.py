@@ -1436,8 +1436,7 @@ class SandboxHeatmapWindow(tk.Toplevel):
                 state = ""
         return {
             "regular": "OPEN",
-            "pre": "PRE-MARKET",
-            "post": "AFTER HOURS",
+            "extended": "EXTENDED",
             "closed": "CLOSED",
         }.get(state, state.upper() or "LIVE")
 

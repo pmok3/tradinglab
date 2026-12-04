@@ -115,15 +115,14 @@ def test_targeted_window_clamps_start_to_data_start():
     [
         # Regular session is [09:30, 16:00).
         (9, 30, "regular"),
-        (9, 29, "pre"),
+        (9, 29, "extended"),
         (15, 59, "regular"),
-        # Post session is [16:00, 20:00).
-        (16, 0, "post"),
-        (19, 59, "post"),
-        # 20:00 onward and overnight (< 04:00) collapse to "pre"
-        # per the spec.md design decision.
-        (20, 0, "pre"),
-        (3, 30, "pre"),
+        # Everything outside [09:30, 16:00) is binary "extended".
+        (16, 0, "extended"),
+        (19, 59, "extended"),
+        (20, 0, "extended"),
+        (21, 0, "extended"),
+        (3, 30, "extended"),
     ],
 )
 def test_classify_session_boundaries(hour: int, minute: int, expected: str) -> None:

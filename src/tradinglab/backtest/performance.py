@@ -312,17 +312,19 @@ def build_proximity_aggregates(rows: list[TradeRow]) -> list[ProximityAggregate]
 
 
 def _utc_date_iso(ts: int) -> str:
-    """UTC calendar-date ISO string (``YYYY-MM-DD``) for an epoch-second int.
+    """Canonical 21:00 ET ``trade_date`` ISO string (``YYYY-MM-DD``) for epoch seconds.
 
-    Matches ``SandboxController.current_session_date`` (also UTC), so the
-    day key a trade groups under is identical to the key its session's
-    watch-note was stored under. For regular-hours replay the UTC date
-    equals the ET date; only extended-hours postmarket bars (off by
-    default) can roll to the next UTC date.
+    Matches ``SandboxController.current_session_date()`` so the day key a
+    trade or decision groups under is identical to the key its session's
+    watch-note was stored under across both RTH and 23/5 extended-hours
+    replays (Sunday 21:00–23:59 ET groups with Monday; Monday 19:00–19:59
+    EST stays Monday despite crossing UTC midnight).
     """
+    from ..core.session_calendar import trade_date
+
     try:
-        return _dt.datetime.fromtimestamp(
-            int(ts), tz=_dt.timezone.utc).date().isoformat()
+        dt_utc = _dt.datetime.fromtimestamp(int(ts), tz=_dt.timezone.utc)
+        return trade_date(dt_utc).isoformat()
     except (OverflowError, ValueError, OSError):
         return ""
 

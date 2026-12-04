@@ -202,3 +202,30 @@ def test_runner_saturday_only_with_rth_filter_does_not_crash() -> None:
     assert len(result.outcomes) == 1
     assert result.outcomes[0].ok is True
     assert result.outcomes[0].trade_count == 0
+
+
+def test_prepare_fetched_candles_slices_intraday_by_2100_et_trade_date() -> None:
+    """With include_extended_hours=True, slicing [Mon Dec 7, Mon Dec 7]
+    keeps Sunday 21:00 ET (Monday trade_date) and Monday 19:55 ET (still
+    Monday trade_date, past UTC midnight) and drops Monday 21:00 ET
+    (Tuesday trade_date)."""
+    from datetime import date
+
+    from tradinglab.strategy_tester.runner import _prepare_fetched_candles
+
+    raw = [
+        Candle(datetime(2026, 12, 6, 21, 0, tzinfo=_ET), 100, 101, 99, 100, 100, "extended"),
+        Candle(datetime(2026, 12, 7, 9, 30, tzinfo=_ET), 101, 102, 100, 101, 1000, "regular"),
+        Candle(datetime(2026, 12, 7, 19, 55, tzinfo=_ET), 102, 103, 101, 102, 200, "extended"),
+        Candle(datetime(2026, 12, 7, 21, 0, tzinfo=_ET), 103, 104, 102, 103, 150, "extended"),
+    ]
+    sliced = _prepare_fetched_candles(
+        raw,
+        fetch_start_date=date(2026, 12, 7),
+        end_date=date(2026, 12, 7),
+        include_extended_hours=True,
+        interval="5m",
+    )
+    assert len(sliced) == 3
+    assert sliced[0].date == raw[0].date  # Sun 21:00 ET kept
+    assert sliced[-1].date == raw[2].date  # Mon 19:55 ET kept; Mon 21:00 ET excluded

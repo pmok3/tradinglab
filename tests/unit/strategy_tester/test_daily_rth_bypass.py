@@ -119,7 +119,7 @@ def test_prepare_fetched_keeps_filter_active_for_intraday():
     pre = Candle(
         date=datetime(2024, 6, 3, 8, 0, tzinfo=_tz.utc),  # 04:00 ET
         open=100.0, high=101.0, low=99.0, close=100.5,
-        volume=1_000, session="pre",
+        volume=1_000, session="extended",
     )
     rth = Candle(
         date=datetime(2024, 6, 3, 13, 30, tzinfo=_tz.utc),  # 09:30 ET

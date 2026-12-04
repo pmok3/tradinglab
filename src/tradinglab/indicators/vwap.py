@@ -102,9 +102,11 @@ class VWAP(BaseIndicator):
         # Treat non-finite volume as zero contribution.
         vol = np.where(np.isfinite(vol), vol, 0.0)
 
-        # session_groups_np with regular_only=True returns only regular
-        # bars grouped by day — exactly the bars VWAP cumulates over.
-        groups = session_groups_np(bars, regular_only=True)
+        # session_groups_np with regular_only=False follows the chart's
+        # Extended Hours toggle: when OFF only regular bars are present
+        # (RTH-anchored); when ON all non-gap bars cumulate per 21:00 ET
+        # trade_date.
+        groups = session_groups_np(bars, regular_only=False)
         for grp in groups:
             if grp.size == 0:
                 continue
@@ -129,15 +131,17 @@ class VWAP(BaseIndicator):
     # per-group cumsum in ``compute_arr``. Non-intraday inputs leave
     # ``seeded=False`` (compute_arr is all-NaN there) → full recompute.
 
-    def _day_int_at(self, bars: Bars, j: int) -> int:
-        return int(bars.timestamps[j].astype("datetime64[D]").astype("int64"))
+    def _day_ints(self, bars: Bars) -> np.ndarray:
+        from .sessions import trade_date_ints_np
+
+        return trade_date_ints_np(bars)
 
     def inc_init(self, bars: Bars) -> dict[str, object]:
         out = self.compute_arr(bars)
         n_bars = len(bars)
         state: dict[str, object] = {"output": out, "len": n_bars}
         if n_bars >= 2 and is_intraday_np(bars):
-            groups = session_groups_np(bars, regular_only=True)
+            groups = session_groups_np(bars, regular_only=False)
             if groups and groups[-1].size > 0:
                 last = groups[-1]
                 price = _price_arr(bars, self.price_source)
@@ -147,9 +151,10 @@ class VWAP(BaseIndicator):
                 valid = np.isfinite(p)
                 cum_pv = float(np.where(valid, p * v, 0.0).sum())
                 cum_v = float(np.where(valid, v, 0.0).sum())
+                day_ints = self._day_ints(bars)
                 state["cum_pv"] = cum_pv
                 state["cum_v"] = cum_v
-                state["cur_day"] = self._day_int_at(bars, int(last[-1]))
+                state["cur_day"] = int(day_ints[int(last[-1])])
                 state["seeded"] = True
                 return state
         state["seeded"] = False
@@ -171,14 +176,15 @@ class VWAP(BaseIndicator):
         price = _price_arr(bars, self.price_source)
         sess = bars.session
         vols = bars.volume
+        day_ints = self._day_ints(bars)
         old = state["output"]["vwap"]  # type: ignore[index]
         new_out = np.empty(n_bars, dtype=np.float64)
         new_out[:prev_len] = old
         for j in range(prev_len, n_bars):
-            if sess[j] != "regular":
+            if sess[j] == "gap":
                 new_out[j] = np.nan
                 continue
-            day_j = self._day_int_at(bars, j)
+            day_j = int(day_ints[j])
             if day_j != cur_day:
                 cum_pv = 0.0
                 cum_v = 0.0

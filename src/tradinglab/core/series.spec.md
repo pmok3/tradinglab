@@ -1,6 +1,6 @@
 # core/series.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Vectorized numpy view of a `List[Candle]` plus a lazy per-candle tooltip-text cache. The OHLCV arrays are built up-front because autoscale slices them on every pan; tooltip strings are built **on demand** because most candles are never hovered. Shared by `core/viewport.y_limits_for_slice`, `ChartApp._series`, `gui/interaction._show_hover`.
@@ -11,7 +11,7 @@ Vectorized numpy view of a `List[Candle]` plus a lazy per-candle tooltip-text ca
   - `@classmethod from_arrays(candles, format_date, arrays)` — fast path when the fetcher already extracted arrays during `candles_from_dataframe`.
   - `@classmethod from_bars(bars, format_date) -> SeriesArrays` — alternate fast path for the scanner / indicator-cache layer when a `Bars` view is already in hand. Requires `bars.candles` for tooltip text, reuses the existing OHLCV arrays in-place (no re-extraction), and stashes the `Bars` under `_bars`.
   - `bars -> Bars` — property that returns the stashed `Bars` view when present or lazy-builds one from `_candles`.
-  - `tooltip_text(idx) -> str` — formats `"[PRE]/[POST] <date>\nO: ...\nH: ...\nL: ...\nC: ...\nVol: ..."` on first call; caches the result so repeated hovers are free.
+  - `tooltip_text(idx) -> str` — formats `"[EXT] <date>\nO: ...\nH: ...\nL: ...\nC: ...\nVol: ..."` for extended-hours bars (no prefix for regular bars) on first call; caches the result so repeated hovers are free.
 - `build_series_safe(candles, format_date) -> Optional[SeriesArrays]` — thread-safe builder used by worker threads. Pops any prebuilt arrays (via `data.pop_prebuilt_arrays`) and takes the fast path; falls back to the legacy path; swallows exceptions.
 
 ## Dependencies
@@ -23,7 +23,7 @@ Vectorized numpy view of a `List[Candle]` plus a lazy per-candle tooltip-text ca
 - **Single-pass array extraction** rather than five `np.fromiter` passes. One Python loop fills preallocated arrays, avoiding repeated candle-list walks and generator overhead.
 - **Fast-path construction via `from_arrays`**: when the fetcher (e.g. `candles_from_dataframe`) already extracted numpy arrays, it stashes them keyed by `id(candles)`. `build_series_safe` pops the stash and hands the arrays directly to `from_arrays`, skipping candle-list extraction. See `data/normalize.py` for the side-channel.
 - **Lazy tooltip cache** (dict keyed by int idx): pre-formatting every candle's tooltip at startup would burn 5–50ms on large histories. Hover latency is dominated by blit overhead anyway, so lazy-and-cache is the right tradeoff.
-- **Session tag in tooltip** (`[PRE] ` / `[POST] `) so users can tell at a glance why a bar is visually dimmer.
+- **Session tag in tooltip** (`[EXT] `) so users can tell at a glance when a bar falls in extended hours.
 - **`build_series_safe` is thread-safe**: `SeriesArrays.__init__` only populates numpy arrays and stashes the `format_date` callable (the callable is invoked later on the main thread from `tooltip_text`, where Tk access is safe). The builder itself reads nothing from Tk.
 - **Empty-candles returns `None`**: callers (`ChartApp._series`) handle this by constructing an empty placeholder via `SeriesArrays.__new__` so the cache stays populated and the ID-identity contract holds.
 

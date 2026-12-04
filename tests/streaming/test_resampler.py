@@ -156,20 +156,20 @@ def test_multi_bucket_spillover_seeds_new_bucket():
 
 
 def test_session_anchor_pre_market_bucket_walks_backwards():
-    """Pre-market bars anchor to buckets walking backwards from 09:30."""
+    """Pre-open extended bars anchor to buckets walking backwards from 09:30."""
     r = BarResampler("5m")
     events = r.on_1m_tick(
         _mk(9, 25, o=100.0, hi=100.0, lo=100.0, c=100.0, v=5,
-            session="pre"),
+            session="extended"),
         forming=False,
     )
     forming = _last_forming(events)
     assert forming.candle.date == datetime(2026, 5, 4, 9, 25)
-    assert forming.candle.session == "pre"
+    assert forming.candle.session == "extended"
 
     r2 = BarResampler("5m")
     events2 = r2.on_1m_tick(
-        _mk(9, 23, session="pre"), forming=False,
+        _mk(9, 23, session="extended"), forming=False,
     )
     assert _last_forming(events2).candle.date == datetime(2026, 5, 4, 9, 20)
 
@@ -332,23 +332,29 @@ def test_correction_mode_coverage_and_copies():
     assert not r.covers(c.date, _mk(9, 31).date)
 
 
-@pytest.mark.parametrize(("session", "hour", "minute"), [
-    ("pre", 4, 0), ("regular", 9, 30), ("post", 16, 0),
+@pytest.mark.parametrize(("day", "hour", "minute", "session", "exp_day", "exp_h", "exp_m"), [
+    (3, 21, 30, "extended", 3, 21, 0),  # Sun 21:30 -> Sun 21:00 (pre-open segment)
+    (4, 8, 15, "extended", 3, 21, 0),   # Mon 08:15 -> Sun 21:00 (cross-midnight pre-open)
+    (4, 12, 0, "regular", 4, 9, 30),    # Mon 12:00 -> Mon 09:30 (regular segment)
+    (4, 17, 30, "extended", 4, 16, 0),  # Mon 17:30 -> Mon 16:00 (post-close segment)
 ])
-def test_shared_session_anchor(session, hour, minute):
+def test_shared_session_anchor(day, hour, minute, session, exp_day, exp_h, exp_m):
     from datetime import timezone
 
     from tradinglab.core.timezones import ET
 
-    candle = _mk(12, 0, session=session)
-    candle.date = candle.date.replace(tzinfo=ET).astimezone(timezone.utc)
-    assert session_anchor(candle) == datetime(2026, 5, 4, hour, minute, tzinfo=ET)
+    dt_et = datetime(2026, 5, day, hour, minute, tzinfo=ET)
+    candle = Candle(
+        date=dt_et.astimezone(timezone.utc),
+        open=100.0, high=101.0, low=99.0, close=100.5, volume=10, session=session,
+    )
+    assert session_anchor(candle) == datetime(2026, 5, exp_day, exp_h, exp_m, tzinfo=ET)
 
 
 def test_hourly_segment_boundaries_match_rest_and_never_mix_sessions():
     r = BarResampler("1h", correction_buckets=2, session_segments=True)
     r.on_1m_tick(_mk(15, 59, v=20), forming=False)
-    events = r.on_1m_tick(_mk(16, 0, v=30, session="post"), forming=False)
+    events = r.on_1m_tick(_mk(16, 0, v=30, session="extended"), forming=False)
     assert events[0].candle.date == datetime(2026, 5, 4, 15, 30)
     assert events[0].candle.volume == 20
     assert events[1].candle.date == datetime(2026, 5, 4, 16, 0)
@@ -357,3 +363,38 @@ def test_hourly_segment_boundaries_match_rest_and_never_mix_sessions():
         datetime(2026, 5, 4, 15, 30), datetime(2026, 5, 4, 16, 0))
     assert equity_bucket_bounds(_mk(9, 15).date, "1h") == (
         datetime(2026, 5, 4, 9, 0), datetime(2026, 5, 4, 9, 30))
+
+
+def test_23_5_cross_midnight_and_4h_buckets_match_tradingview():
+    from tradinglab.core.timezones import ET
+
+    # Sun 2026-12-06 21:00 -> Mon 09:30 pre-open segment (4h grid from 21:00)
+    assert equity_bucket_bounds(datetime(2026, 12, 6, 21, 30, tzinfo=ET), "4h") == (
+        datetime(2026, 12, 6, 21, 0, tzinfo=ET),
+        datetime(2026, 12, 7, 1, 0, tzinfo=ET),
+    )
+    assert equity_bucket_bounds(datetime(2026, 12, 7, 1, 15, tzinfo=ET), "4h") == (
+        datetime(2026, 12, 7, 1, 0, tzinfo=ET),
+        datetime(2026, 12, 7, 5, 0, tzinfo=ET),
+    )
+    assert equity_bucket_bounds(datetime(2026, 12, 7, 9, 15, tzinfo=ET), "4h") == (
+        datetime(2026, 12, 7, 9, 0, tzinfo=ET),
+        datetime(2026, 12, 7, 9, 30, tzinfo=ET),
+    )
+    # RTH 4h: 09:30-13:30 and 13:30-16:00 (2.5h stub)
+    assert equity_bucket_bounds(datetime(2026, 12, 7, 14, 0, tzinfo=ET), "4h") == (
+        datetime(2026, 12, 7, 13, 30, tzinfo=ET),
+        datetime(2026, 12, 7, 16, 0, tzinfo=ET),
+    )
+
+
+@pytest.mark.parametrize("stamp", [
+    datetime(2026, 12, 7, 20, 0),   # daily pause start
+    datetime(2026, 12, 7, 20, 30),  # daily pause mid
+    datetime(2026, 12, 11, 21, 0),  # Friday night (weekend)
+    datetime(2026, 12, 12, 12, 0),  # Saturday
+    datetime(2026, 12, 6, 20, 59),  # Sunday before 21:00 open
+])
+def test_equity_bucket_bounds_rejects_pause_and_weekend(stamp):
+    with pytest.raises(ValueError):
+        equity_bucket_bounds(stamp, "1h")

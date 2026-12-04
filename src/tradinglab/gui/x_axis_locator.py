@@ -207,20 +207,27 @@ def _make_adaptive_x_locator_class():
             return b
 
         def _session_starts(self, cs) -> list:
-            """Indices of the first bar of each calendar session.
+            """Indices of the first bar of each canonical ET ``trade_date``.
 
-            Index 0 always counts as a start. Cached per ``id(cs)``
-            alongside the bucket-boundary cache.
+            Rolls at 21:00 ET (Exchange/SIP trade-date roll) so Sunday
+            21:00–Monday 19:55 is one session with no midnight split or
+            phantom Sunday day. Index 0 always counts as a start. Cached
+            per ``id(cs)`` alongside the bucket-boundary cache.
             """
             key = (id(cs), "session_starts")
             s = self._cache.get(key)
             if s is None:
+                from ..core.session_calendar import trade_date as _trade_date
+
                 out = [0] if cs else []
                 prev_day = None
                 for i, c in enumerate(cs):
-                    d = getattr(c.date, "date", None)
-                    day = d() if callable(d) else None
-                    if day is None:
+                    dt = getattr(c, "date", None)
+                    if dt is None:
+                        continue
+                    try:
+                        day = _trade_date(dt)
+                    except (TypeError, ValueError):
                         continue
                     if prev_day is not None and day != prev_day:
                         out.append(i)
@@ -270,7 +277,7 @@ def _make_adaptive_x_locator_class():
                 multiples = [bpd * k for k in (2, 3, 4, 5, 7, 10, 14, 21, 30)]
                 return divisors + multiples
             return [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30, 40, 48,
-                    60, 78, 96, 120, 156, 240, 390, 780, 1560]
+                    60, 78, 96, 120, 138, 156, 240, 276, 390, 690, 780, 1380, 1560]
 
         @staticmethod
         def _period_for_seconds(secs: float) -> tuple:

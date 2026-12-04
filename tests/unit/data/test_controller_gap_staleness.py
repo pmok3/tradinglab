@@ -73,3 +73,26 @@ def test_age_stale_still_wins_for_old_tail() -> None:
     # Last bar is weeks old → age-stale regardless of gaps.
     old = [_bar(2026, 5, 1), _bar(2026, 5, 4)]
     assert ctrl.is_stale(old, "1d", now_s=_NOW) is True
+
+
+def test_known_market_holiday_is_not_flagged_as_gap(monkeypatch, tmp_path) -> None:
+    """When the holiday calendar marks Monday 2026-01-19 (MLK Day) closed,
+    Fri Jan 16 → Tue Jan 20 is consecutive and must NOT trigger a gap refetch."""
+    from datetime import date
+
+    from tradinglab.core import market_holidays as mh
+
+    monkeypatch.setenv("TRADINGLAB_DATA_DIR", str(tmp_path))
+    mh.set_holiday_calendar(mh.HolidayCalendar(
+        closed_dates=frozenset({date(2026, 1, 19)}),
+        fetched_at_utc="2026-01-15T00:00:00Z",
+        source="test",
+        years=(2026,),
+    ))
+    try:
+        ctrl = DataController()
+        bars = [_bar(2026, 1, 16), _bar(2026, 1, 20)]
+        now = datetime(2026, 1, 20, 20, tzinfo=timezone.utc).timestamp()
+        assert ctrl.is_stale(bars, "1d", now_s=now) is False
+    finally:
+        mh.reset_holiday_calendar()

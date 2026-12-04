@@ -83,6 +83,7 @@ from datetime import time as dtime
 from typing import Any
 
 from ..core.risk_gate import AllowAllRiskGate, RiskGate
+from ..core.session_calendar import trade_date
 from ..core.thread_guard import require_tk_thread
 from ..exits.model import OrderSide
 from ..positions.model import Position, PositionEvent, PositionEventKind
@@ -1018,10 +1019,10 @@ class EntryEvaluator:
         return False
 
     def _roll_session_counters_if_needed(self, ts: datetime) -> None:
-        # Counters reset on UTC date roll. Real session-day boundaries
-        # would use ET trading day; v1 uses UTC-day for simplicity and
-        # correctness in sandbox replays where ``ts`` is the bar time.
-        d = ts.date()
+        # Counters reset on the canonical 21:00 ET trade_date boundary so
+        # overnight 23/5 bars (21:00–23:59 ET) share the next session's cap
+        # and evening bars past UTC midnight (19:00–19:59 EST) do not reset.
+        d = trade_date(ts)
         if self._counter_day != d:
             self._fires_per_pair_today.clear()
             self._fires_per_strategy_today.clear()

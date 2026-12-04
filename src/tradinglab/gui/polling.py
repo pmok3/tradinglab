@@ -97,52 +97,42 @@ def _market_window_et(include_extended: bool) -> tuple[_dt.time, _dt.time]:
 
 def _postpone_past_closed_market(target_epoch: float,
                                   include_extended: bool = True) -> float:
-    """If ``target_epoch`` lands outside NYSE hours (ET), return the
+    """If ``target_epoch`` lands outside active US equity hours (ET), return the
     epoch for the next market-open moment; else return it unchanged.
 
-    Returns the input unchanged if the ET timezone cannot be loaded
-    (e.g. no ``tzdata`` on Windows without it installed) — conservative
-    behavior so scheduling still produces *some* fetch rather than
-    silently breaking.
+    Delegates to :mod:`tradinglab.core.session_calendar` for 23/5 active
+    hours (Sun 21:00 – Fri 20:00 ET, daily 20:00–21:00 pause) and holidays.
+    Returns the input unchanged if the ET timezone cannot be loaded —
+    conservative behavior so scheduling still produces *some* fetch.
     """
+    from ..core.session_calendar import is_market_open_now, next_market_open
     from ..core.timezones import ET
+
     if ET is None:
         return target_epoch
     t = _dt.datetime.fromtimestamp(target_epoch, tz=ET)
-    open_t, close_t = _market_window_et(include_extended)
-    is_weekday = t.weekday() < 5
-    in_hours = is_weekday and open_t <= t.time() < close_t
-    if in_hours:
+    if is_market_open_now(include_extended, now=t):
         return target_epoch
-    if is_weekday and t.time() < open_t:
-        target_date = t.date()
-    else:
-        d = t.date() + _dt.timedelta(days=1)
-        while d.weekday() >= 5:
-            d += _dt.timedelta(days=1)
-        target_date = d
-    nxt = _dt.datetime.combine(target_date, open_t, tzinfo=ET)
-    return nxt.timestamp()
+    return next_market_open(t, include_extended=include_extended).timestamp()
 
 
 def _next_daily_close_epoch(now_epoch: float, grace_s: int = 300) -> float:
-    """Return epoch for ``grace_s`` after the next 16:00 ET weekday close.
+    """Return epoch for ``grace_s`` after the next 16:00 ET trading-day close.
 
     Used for daily/weekly/monthly intervals where bar timestamps don't
-    encode close times. Schedules every weekday at 16:05 ET — callers
-    can decide to drop fetches for non-boundary days (e.g. 1wk only on
-    Fridays) as an optimization; here we poll every weekday so
-    in-progress weekly/monthly candles also refresh.
+    encode close times. Schedules every non-holiday weekday at 16:05 ET.
     """
+    from ..core.session_calendar import is_trading_day
     from ..core.timezones import ET
+
     if ET is None:
         return now_epoch + 24 * 3600
     now = _dt.datetime.fromtimestamp(now_epoch, tz=ET)
     close_today = now.replace(hour=16, minute=0, second=0, microsecond=0)
     target = close_today + _dt.timedelta(seconds=grace_s)
-    if now >= target or now.weekday() >= 5:
+    if now >= target or not is_trading_day(now.date()):
         d = now.date() + _dt.timedelta(days=1)
-        while d.weekday() >= 5:
+        while not is_trading_day(d):
             d += _dt.timedelta(days=1)
         target = _dt.datetime.combine(
             d, _dt.time(16, 0), tzinfo=ET

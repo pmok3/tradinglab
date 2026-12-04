@@ -48,7 +48,7 @@ def _make(n, *, extended_every=0, gap_every=0, doji_every=0):
             o = c = hi = lo = price
         sess = "regular"
         if extended_every and i % extended_every == 0:
-            sess = "pre" if i % (2 * extended_every) == 0 else "post"
+            sess = "extended"
         out.append(Candle(date=base + timedelta(minutes=5 * i), open=o, high=hi,
                           low=lo, close=c, volume=1000 + i * 3, session=sess))
         price = c
@@ -196,3 +196,77 @@ def test_all_gap_slice_returns_none():
         assert bars is None
     finally:
         plt.close(fig)
+
+
+def test_session_shading_derives_two_tints_from_clock_on_binary_extended():
+    """Binary ``session="extended"`` bars get clock-derived shading:
+    21:00–09:30 ET → ``pre_color``, 16:00–20:00 ET → ``post_color``.
+    Adjacent post-close (19:55) and next trade-date pre-open (21:00) flip
+    color right at the 20:00–21:00 pause, producing two distinct Rectangles."""
+    from matplotlib.colors import to_rgba
+
+    from tradinglab.core.timezones import get_et
+    from tradinglab.rendering import draw_session_shading
+
+    et = get_et()
+    bars = [
+        # Sun 21:00, 23:55 + Mon 04:00, 09:25 -> ONE merged pre_color band [0..3]
+        Candle(datetime(2026, 12, 6, 21, 0, tzinfo=et), 10, 11, 9, 10.5, 100, "extended"),
+        Candle(datetime(2026, 12, 6, 23, 55, tzinfo=et), 10, 11, 9, 10.5, 100, "extended"),
+        Candle(datetime(2026, 12, 7, 4, 0, tzinfo=et), 10, 11, 9, 10.5, 100, "extended"),
+        Candle(datetime(2026, 12, 7, 9, 25, tzinfo=et), 10, 11, 9, 10.5, 100, "extended"),
+        # Mon 09:30, 15:55 -> regular (no band)
+        Candle(datetime(2026, 12, 7, 9, 30, tzinfo=et), 10, 11, 9, 10.5, 100, "regular"),
+        Candle(datetime(2026, 12, 7, 15, 55, tzinfo=et), 10, 11, 9, 10.5, 100, "regular"),
+        # Mon 16:00, 19:55 -> ONE merged post_color band [6..7]
+        Candle(datetime(2026, 12, 7, 16, 0, tzinfo=et), 10, 11, 9, 10.5, 100, "extended"),
+        Candle(datetime(2026, 12, 7, 19, 55, tzinfo=et), 10, 11, 9, 10.5, 100, "extended"),
+        # Mon 21:00 (Tuesday's trade_date) -> NEW pre_color band [8..8]
+        Candle(datetime(2026, 12, 7, 21, 0, tzinfo=et), 10, 11, 9, 10.5, 100, "extended"),
+    ]
+    pre_hex, post_hex = "#112233", "#aa6622"
+    fig, ax = plt.subplots()
+    try:
+        rects = draw_session_shading(
+            ax, bars, pre_color=pre_hex, post_color=post_hex, intraday=True,
+        )
+        assert len(rects) == 3
+        # Band 0: indices 0..3 (x = -0.5 .. 3.5), pre_color
+        assert (rects[0].get_x(), rects[0].get_width()) == (-0.5, 4.0)
+        assert np.allclose(rects[0].get_facecolor(), to_rgba(pre_hex, 0.14))
+        # Band 1: indices 6..7 (x = 5.5 .. 7.5), post_color
+        assert (rects[1].get_x(), rects[1].get_width()) == (5.5, 2.0)
+        assert np.allclose(rects[1].get_facecolor(), to_rgba(post_hex, 0.14))
+        # Band 2: index 8 (x = 7.5 .. 8.5), pre_color (flipped at 21:00 pause!)
+        assert (rects[2].get_x(), rects[2].get_width()) == (7.5, 1.0)
+        assert np.allclose(rects[2].get_facecolor(), to_rgba(pre_hex, 0.14))
+    finally:
+        plt.close(fig)
+
+
+def test_session_shading_intraday_gap_continues_band_and_daily_gap_does_not():
+    from tradinglab.core.timezones import get_et
+    from tradinglab.rendering import draw_session_shading
+
+    et = get_et()
+    bars = [
+        Candle(datetime(2026, 12, 6, 21, 0, tzinfo=et), 10, 11, 9, 10.5, 100, "extended"),
+        Candle.gap(datetime(2026, 12, 6, 21, 5, tzinfo=et)),
+        Candle(datetime(2026, 12, 6, 21, 10, tzinfo=et), 10, 11, 9, 10.5, 100, "extended"),
+    ]
+    fig, ax = plt.subplots()
+    try:
+        rects = draw_session_shading(ax, bars, intraday=True)
+        # Intraday gap inherits clock tint so the band stays continuous (1 Rectangle).
+        assert len(rects) == 1
+        assert (rects[0].get_x(), rects[0].get_width()) == (-0.5, 3.0)
+    finally:
+        plt.close(fig)
+
+    daily_gaps = [Candle.gap(datetime(2026, 12, 7, 0, 0, tzinfo=et))]
+    fig2, ax2 = plt.subplots()
+    try:
+        assert draw_session_shading(ax2, daily_gaps, intraday=False) == []
+    finally:
+        plt.close(fig2)
+

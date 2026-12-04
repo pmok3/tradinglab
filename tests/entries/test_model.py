@@ -310,10 +310,11 @@ class TestValidate:
         errs = validate_strategy(s)
         assert any("arm_window_start" in e for e in errs)
 
-    def test_inverted_arm_window_fails(self):
-        s = _good_strategy(arm_window_start="16:00", arm_window_end="09:35")
+    def test_midnight_wrapping_arm_window_allowed(self):
+        """23/5 overnight arm windows (e.g. 21:00 -> 03:30 ET) are valid."""
+        s = _good_strategy(arm_window_start="21:00", arm_window_end="03:30")
         errs = validate_strategy(s)
-        assert any("must be <=" in e for e in errs)
+        assert errs == []
 
     def test_bad_symbol_in_universe(self):
         s = _good_strategy(universe=Universe(symbols=("AAPL", "BAD$YM")))

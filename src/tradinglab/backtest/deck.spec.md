@@ -1,6 +1,6 @@
 # backtest/deck.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Eligible-day enumeration + seeded shuffle for sandbox sessions. Two parallel APIs:
@@ -21,7 +21,8 @@ Plus `filter_candles_to_session` — trim a candle list to a session window.
 - `draw_one_date(dates, seed) -> date` — `IndexError` on empty.
 
 ## Dependencies
-- External: stdlib only (`random`, `collections.defaultdict`, `datetime`).
+- Internal: `core.session_calendar.trade_date` (canonical 21:00 ET `trade_date` for intraday candles; exact `00:00:00 UTC` daily candles preserve their calendar date).
+- External: stdlib (`random`, `collections.defaultdict`, `datetime`).
 
 ## Design Decisions
 - **Date eligibility uses bar count, not market-calendar lookup**: half-trading days, IPO first-listing days, and holidays-with-stub-data are all rejected by the same `min_bars_per_day` threshold (20 by default — covers a 5-min interval normal session minus a few minutes' slack).

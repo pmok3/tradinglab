@@ -1,6 +1,6 @@
 # gui/anchor_pick_app.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 `AnchorPickAppMixin` — the AVWAP "Pick Anchor…" click flow, extracted from
 `ChartApp` (mixin-extraction wave, AGENTS.md §7.24). Pure method-bag: no
@@ -31,7 +31,8 @@ Last updated: 2026-09-07
   Always returns `True` once armed (swallows every left-click so a miss can't
   start a pan/zoom). Resolves the clicked bar via `_ax_candle_map`, requires
   the click within ±0.3 columns of a bar center, **snaps forward** to the
-  nearest non-gap `session == "regular"` bar (AVWAP eligibility), then writes
+  nearest non-gap bar (regular or extended, following the chart's Extended
+  Hours toggle), then writes
   the resolved ISO timestamp into the config params:
   - **shared mode** (`params["anchor_shared"]`) → `params["shared_anchor_ts"]`;
   - **per-symbol mode** → `params["anchors"][SYMBOL]` for the clicked slot's

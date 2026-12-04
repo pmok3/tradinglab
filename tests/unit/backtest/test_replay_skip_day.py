@@ -351,3 +351,130 @@ class TestGuards:
         assert outcome.exhausted is True
         assert outcome.positions_flattened == 1
         assert ctl.engine.portfolio.positions["SPY"].quantity == 0.0
+
+
+# ---------------------------------------------------------------------------
+# 6. 23/5 Skip to 09:30 ET RTH open
+# ---------------------------------------------------------------------------
+
+
+def _23_5_session_candles() -> list[Candle]:
+    """Two-day 23/5 series: Sun 21:00..23:00 (extended), Mon 08:00..09:25
+    (extended), Mon 09:30..10:00 (regular), Mon 16:05..16:15 (extended),
+    plus prior Friday RTH context for lookback."""
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    out: list[Candle] = []
+    px = 100.0
+
+    def _add(dt: _dt.datetime, session: str) -> None:
+        nonlocal px
+        out.append(Candle(
+            date=dt, open=px, high=px + 0.5, low=px - 0.5, close=px + 0.2,
+            volume=100_000, session=session,
+        ))
+        px += 0.2
+
+    # Friday Dec 4 RTH lookback
+    for i in range(4):
+        _add(_dt.datetime(2026, 12, 4, 9, 30 + i * 5, tzinfo=et), "regular")
+    # Monday Dec 7 trade_date: starts Sunday Dec 6 21:00 ET!
+    for h in (21, 22, 23):
+        _add(_dt.datetime(2026, 12, 6, h, 0, tzinfo=et), "extended")
+    for m in (0, 30):
+        _add(_dt.datetime(2026, 12, 7, 8, m, tzinfo=et), "extended")
+    # Monday RTH open 09:30..09:45 ET
+    for i in range(4):
+        _add(_dt.datetime(2026, 12, 7, 9, 30 + i * 5, tzinfo=et), "regular")
+    # Monday post-close 16:05..16:15 ET
+    for i in range(3):
+        _add(_dt.datetime(2026, 12, 7, 16, 5 + i * 5, tzinfo=et), "extended")
+    return out
+
+
+class TestSkipToRthOpen:
+    def test_jumps_from_sunday_overnight_to_monday_0930_rth_open(self):
+        from tradinglab.core.timezones import to_et
+
+        app = _FakeChartApp()
+        candles = _23_5_session_candles()
+        ctl = SandboxController(app=app, tag_store=TagStore())
+        ctl.start_session(
+            spec=_make_session_spec(),
+            session_date=_dt.date(2026, 12, 7),
+            interval="5m",
+            reference_symbol="SPY",
+            reference_candles=candles,
+            lookback_days=1,
+            include_extended=True,
+        )
+        # Session starts on Sunday 21:00 ET (first bar of Monday trade_date).
+        start_et = to_et(ctl.clock_ts())
+        assert (start_et.hour, start_et.minute) == (21, 0)
+        assert ctl.current_session_date() == _dt.date(2026, 12, 7)
+
+        before_draws = len(app.refresh_view_calls)
+        outcome = ctl.skip_to_rth_open()
+        assert outcome.bars_advanced == 5  # 22:00, 23:00, 08:00, 08:30, 09:30
+        assert outcome.exhausted is False
+        assert ctl._defer_render is False
+        assert len(app.refresh_view_calls) - before_draws <= 2
+
+        landed_et = to_et(ctl.clock_ts())
+        assert (landed_et.hour, landed_et.minute) == (9, 30)
+        assert ctl.current_session_date() == _dt.date(2026, 12, 7)
+
+    def test_already_at_or_past_0930_is_noop(self):
+        app = _FakeChartApp()
+        candles = _23_5_session_candles()
+        ctl = SandboxController(app=app, tag_store=TagStore())
+        ctl.start_session(
+            spec=_make_session_spec(),
+            session_date=_dt.date(2026, 12, 7),
+            interval="5m",
+            reference_symbol="SPY",
+            reference_candles=candles,
+            lookback_days=1,
+            include_extended=True,
+        )
+        ctl.skip_to_rth_open()
+        # Calling again at 09:30 ET is a clean no-op.
+        outcome = ctl.skip_to_rth_open()
+        assert outcome.bars_advanced == 0
+        assert outcome.exhausted is False
+
+    def test_stops_early_when_overnight_position_closes_for_review(self):
+        from tradinglab.core.timezones import to_et
+
+        app = _FakeChartApp()
+        candles = _23_5_session_candles()
+        ctl = SandboxController(app=app, tag_store=TagStore())
+        seen_reviews: list = []
+        ctl.set_post_trade_callback(lambda ptr: seen_reviews.append(ptr) or "reviewed")
+        ctl.start_session(
+            spec=_make_session_spec(),
+            session_date=_dt.date(2026, 12, 7),
+            interval="5m",
+            reference_symbol="SPY",
+            reference_candles=candles,
+            lookback_days=1,
+            include_extended=True,
+        )
+        # Open a long at Sun 21:00 -> fills at Sun 22:00, then submit sell to close on next bar
+        _open_a_long(ctl, qty=10.0)
+        ctl.submit_order(
+            symbol="SPY", side="sell", quantity=10.0,
+            pre_trade_data={"setup_tag": "test", "conviction": 3, "thesis": "exit"},
+        )
+        outcome = ctl.skip_to_rth_open()
+        # Should stop immediately on Sun 23:00 when the sell fills and review fires
+        assert outcome.bars_advanced == 1
+        assert len(seen_reviews) == 1
+        assert to_et(ctl.clock_ts()).hour == 23
+
+    def test_inactive_controller_is_exhausted(self):
+        ctl = SandboxController(app=_FakeChartApp(), tag_store=TagStore())
+        outcome = ctl.skip_to_rth_open()
+        assert outcome.exhausted is True
+        assert not outcome

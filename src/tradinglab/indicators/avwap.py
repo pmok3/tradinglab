@@ -313,7 +313,7 @@ class AnchoredVWAP(BaseIndicator):
         u2, l2 = out["upper2"], out["lower2"]
 
         for i in range(start_idx, n):
-            if sess[i] != "regular":
+            if sess[i] == "gap":
                 continue
             v_raw = float(vols[i])
             v = v_raw if (np.isfinite(v_raw) and v_raw > 0.0) else 0.0
@@ -378,7 +378,7 @@ class AnchoredVWAP(BaseIndicator):
             col[prev_len:] = np.nan
             new_out[k] = col
         for i in range(prev_len, n):
-            if sess[i] != "regular":
+            if sess[i] == "gap":
                 continue
             v_raw = float(vols[i])
             v = v_raw if (np.isfinite(v_raw) and v_raw > 0.0) else 0.0
@@ -478,17 +478,14 @@ def _parse_anchor(s: str) -> datetime | None:
 def _find_start_index(
     candles: list[Candle], anchor_dt: datetime | None,
 ) -> int | None:
-    """Return the index of the first eligible bar at/after the anchor.
+    """Return the index of the first eligible non-gap bar at/after the anchor.
 
-    "Eligible" means non-gap, regular-session. When ``anchor_dt`` is
-    ``None`` (blank anchor), the first eligible bar in the series is
-    used. Returns ``None`` if no eligible bar exists at/after the
-    anchor.
+    Follows the chart's Extended Hours toggle: any non-gap bar in the active
+    series (regular or extended) is eligible. When ``anchor_dt`` is ``None``
+    (blank anchor), the first non-gap bar in the series is used.
     """
     for i, c in enumerate(candles):
         if getattr(c, "is_gap", False):
-            continue
-        if c.session != "regular":
             continue
         if anchor_dt is None:
             return i

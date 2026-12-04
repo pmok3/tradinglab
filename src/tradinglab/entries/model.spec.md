@@ -1,6 +1,6 @@
 # entries/model.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -71,6 +71,8 @@ EntryStrategy
   normalisation only (symbols → uppercase, list → tuple); GUI builds
   partial drafts without raising.
 - **`arm_window_*` are ET HH:MM strings** (matches exits TIME_OF_DAY).
+  Midnight-wrapping windows (`arm_window_start > arm_window_end`, e.g.
+  `"21:00"` → `"03:30"`) are valid for 23/5 overnight sessions.
 - **`on_fill_exit_ids` is a tuple** of exit-strategy ids; missing
   ids are logged but do not block the entry fill.
 

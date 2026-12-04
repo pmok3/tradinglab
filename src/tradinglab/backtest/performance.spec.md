@@ -1,6 +1,6 @@
 # backtest/performance.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Pure-Python aggregates over a [`SessionResult`](session.spec.md) feeding Phase 1d's Performance View. Derived structures cover trades, setup/proximity rollups, replay-day journals (notes, trades, and explicit decisions), and realized P&L. Export helpers write trade and decision CSVs. No Tk imports.
@@ -41,7 +41,7 @@ Pure-Python aggregates over a [`SessionResult`](session.spec.md) feeding Phase 1
 - **Expectancy = `win_rate × avg_win + loss_rate × avg_loss`** (`avg_loss` signed-negative). Matches discretionary-trader convention; equivalent to `avg_pnl` only when no break-evens.
 - **`summarize_trade_rows` is the one definition of the win/loss/expectancy reduction.** `build_setup_aggregates`, `build_proximity_aggregates`, and `strategy_tester/report.py` all delegate to it instead of each carrying a byte-identical copy of the formula, so a change to the definition (counting break-evens, netting commissions) can't silently skip one call site. Break-even trades (`pnl == 0`) count toward `count` but toward neither `wins` nor `losses` (pre-existing, deliberate).
 - **R-multiple intentionally omitted** — MVP doesn't model stops.
-- **`build_day_groups` keys by UTC session date** (matching `SandboxController.current_session_date`). Days are the union of trade-entry dates, decision timestamps, and `day_notes` keys, so note-only and decision-only days remain reviewable. Trades and decisions are independently ordered; the GUI interleaves them by timestamp.
+- **`build_day_groups` keys by canonical 21:00 ET `trade_date`** (matching `SandboxController.current_session_date`). Days are the union of trade-entry dates, decision timestamps, and `day_notes` keys, so note-only and decision-only days remain reviewable. Trades and decisions are independently ordered; the GUI interleaves them by timestamp.
 - **Unattributed rows bucketed under `setup_tag = ""`** when `post.ref_pre_trade_id` missing or no matching pre-trade. UI renders as `"(unattributed)"`.
 - **Stable sort by `(-count, tag)`** — most-frequent first; alphabetical ties. Applies to both setup and proximity aggregates.
 - **Realized curve anchored at `spec.starting_cash`, not `equity_curve[0]`.** Engine ticks fills *before* MTM (`engine.tick()` calls `_process_fills` then `_mark_to_market`), so `equity_curve[0]` already reflects fill effects.

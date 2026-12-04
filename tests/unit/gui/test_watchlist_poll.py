@@ -187,17 +187,33 @@ class TestPollInRTHNow:
         with patch("datetime.datetime", fake):
             assert h._watchlist_poll_in_rth_now() is False
 
-    def test_premarket_false(self):
+    def test_extended_hours_use_same_active_cadence(self):
+        """Uniform speed across all active 23/5 hours (pre-open, overnight,
+        post-close, and Sunday 21:00+)."""
         h = _Harness()
-        fake = self._fake_datetime_class(self._et(2025, 5, 13, 6, 0))
-        with patch("datetime.datetime", fake):
-            assert h._watchlist_poll_in_rth_now() is False
+        for when in (
+            self._et(2026, 12, 6, 21, 0),   # Sunday 21:00 open
+            self._et(2026, 12, 7, 2, 0),    # Mon overnight
+            self._et(2026, 12, 7, 6, 0),    # Mon pre-open
+            self._et(2026, 12, 7, 16, 0),   # Mon post-close open
+            self._et(2026, 12, 7, 19, 0),   # Mon post-close
+        ):
+            fake = self._fake_datetime_class(when)
+            with patch("datetime.datetime", fake):
+                assert h._watchlist_poll_in_rth_now() is True, f"expected active at {when}"
 
-    def test_afterhours_false(self):
+    def test_daily_pause_and_weekend_close_are_inactive(self):
+        """Only the 20:00–21:00 pause and Fri 20:00–Sun 21:00 weekend slow down."""
         h = _Harness()
-        fake = self._fake_datetime_class(self._et(2025, 5, 13, 19, 0))
-        with patch("datetime.datetime", fake):
-            assert h._watchlist_poll_in_rth_now() is False
+        for when in (
+            self._et(2026, 12, 7, 20, 0),   # Mon pause start
+            self._et(2026, 12, 7, 20, 59),  # Mon pause end
+            self._et(2026, 12, 11, 20, 0),  # Fri week close
+            self._et(2026, 12, 13, 20, 59), # Sun 1 min before open
+        ):
+            fake = self._fake_datetime_class(when)
+            with patch("datetime.datetime", fake):
+                assert h._watchlist_poll_in_rth_now() is False, f"expected closed at {when}"
 
     def test_at_rth_open_inclusive(self):
         h = _Harness()
@@ -205,11 +221,32 @@ class TestPollInRTHNow:
         with patch("datetime.datetime", fake):
             assert h._watchlist_poll_in_rth_now() is True
 
-    def test_at_rth_close_exclusive(self):
-        h = _Harness()
-        fake = self._fake_datetime_class(self._et(2025, 5, 13, 16, 0))
-        with patch("datetime.datetime", fake):
-            assert h._watchlist_poll_in_rth_now() is False
+    def test_watchlist_prior_close_uses_2100_trade_date_roll(self):
+        """At Monday 21:30 ET (Tuesday's trade_date), prior close MUST be
+        Monday's close, not Friday's. At Sunday 21:30 ET (Monday's trade_date),
+        prior close MUST be Friday's close."""
+        from tradinglab.gui.watchlist_tab import (
+            _watchlist_candle_day,
+            _watchlist_prior_close_from_tail,
+        )
+        from tradinglab.models import Candle
+
+        tail = [
+            (_dt.date(2026, 12, 4), 100.0),  # Friday close
+            (_dt.date(2026, 12, 7), 110.0),  # Monday close
+        ]
+        sun_2130 = Candle(
+            date=self._et(2026, 12, 6, 21, 30),
+            open=101, high=102, low=100, close=101.5, volume=100, session="extended",
+        )
+        mon_2130 = Candle(
+            date=self._et(2026, 12, 7, 21, 30),
+            open=111, high=112, low=110, close=111.5, volume=100, session="extended",
+        )
+        assert _watchlist_candle_day(sun_2130) == _dt.date(2026, 12, 7)
+        assert _watchlist_prior_close_from_tail(tail, _watchlist_candle_day(sun_2130)) == 100.0
+        assert _watchlist_candle_day(mon_2130) == _dt.date(2026, 12, 8)
+        assert _watchlist_prior_close_from_tail(tail, _watchlist_candle_day(mon_2130)) == 110.0
 
     def test_zoneinfo_failure_returns_true(self):
         """Missing tzdata ⇒ conservative True (don't silently

@@ -1,6 +1,6 @@
 # backtest/aggregation.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Pure-Python aggregator that derives higher-timeframe candles from a single primary intraday series. Consumed by the sandbox controller so the user can fetch one tick interval (e.g. `5m`) and view it as `15m`, `30m`, or `1h` without a second yfinance round-trip. Buckets are session-anchored so a `5m → 1h` aggregation of regular-trading-hours data produces a leading bar at 09:30 → 10:30 (matching how Yahoo / TradingView present 1h RTH bars), not the 09:00 → 10:00 a fixed UTC-modulo bucketing would emit.
@@ -20,7 +20,7 @@ Pure-Python aggregator that derives higher-timeframe candles from a single prima
 - **Trailing bucket is in-progress.** The last emitted bar is implicitly partial whenever the last primary bar's bucket is not yet full. Callers re-aggregate after every new primary bar; the trailing higher-TF bar mutates in place (volume sums, high/low extend, close follows latest primary close, timestamp stable until the bucket boundary is crossed).
 - **Fresh `Candle` instances per call.** `aggregate` builds new objects rather than mutating the source. Series-list identity changes each call (intentional) so downstream cache invalidation is straightforward — the sandbox controller already nukes its `_series_cache` and indicator cache on each install.
 - **Session-tag widening.** If any constituent of a higher-TF bucket is `regular`, the aggregated bar is `regular`. Pre/post stays only when the entire bucket is pre/post. This matches the chart's pre/post shading semantics (a regular-session bar drives a higher-TF bar regular, even if pre-market constituents are mixed in).
-- **Bucket reset is keyed off bar calendar date in the bar's own timezone.** For ET-normalised candles this aligns naturally with the trading day; for UTC-normalised feeds the rollover happens at 00:00 UTC = 19:00 / 20:00 ET, which will split the trading day mid-session. Caller is responsible for feeding ET-normalised timestamps when session-anchoring matters.
+- **Bucket reset is keyed off canonical 21:00 ET `trade_date`** (`core.session_calendar.trade_date`). Overnight 23/5 bars (`21:00–23:59` → `00:00–09:29` ET) stay under one anchor without splitting at ET or UTC midnight, while RTH-only sessions still anchor cleanly at `09:30 ET`.
 
 ## Invariants
 - `aggregate(primary, p, t)` for `t == p` returns `list(primary)` (shallow copy; same content, distinct list object). **`Candle` references are shared** — callers that mutate a returned candle will mutate the source list's candle too. In practice `Candle` is a frozen dataclass so this is moot, but if it ever becomes mutable, callers must `dataclasses.replace(...)` instead of in-place mutation.

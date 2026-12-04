@@ -82,21 +82,22 @@ def test_mapper_timestamps_are_eastern():
 
 def test_mapper_intraday_sessions_use_eastern():
     # Regression for the "5m data only shows 14:30–16:00" bug: a full UTC
-    # session must map to the correct ET pre / regular / post labels, not a
+    # session must map to the correct ET extended / regular labels, not a
     # +5h-shifted band. 2024-03-07 is EST (UTC-5).
     if ET is None:
         import pytest
         pytest.skip("tzdata unavailable; ET conversion falls back to UTC")
     payload = {"bars": [
-        _bar("2024-03-07T13:00:00Z", 1, 1, 1, 1, 1),  # 08:00 ET → pre
+        _bar("2024-03-07T02:00:00Z", 1, 1, 1, 1, 1),  # 21:00 ET prior eve → extended
+        _bar("2024-03-07T13:00:00Z", 1, 1, 1, 1, 1),  # 08:00 ET → extended
         _bar("2024-03-07T14:30:00Z", 1, 1, 1, 1, 1),  # 09:30 ET → regular (open)
         _bar("2024-03-07T20:55:00Z", 1, 1, 1, 1, 1),  # 15:55 ET → regular (close)
-        _bar("2024-03-07T21:30:00Z", 1, 1, 1, 1, 1),  # 16:30 ET → post
+        _bar("2024-03-07T21:30:00Z", 1, 1, 1, 1, 1),  # 16:30 ET → extended
     ]}
     out = candles_from_alpaca_response(payload, interval="5m")
-    assert [c.session for c in out] == ["pre", "regular", "regular", "post"]
+    assert [c.session for c in out] == ["extended", "extended", "regular", "regular", "extended"]
     assert [(c.date.hour, c.date.minute) for c in out] == [
-        (8, 0), (9, 30), (15, 55), (16, 30),
+        (21, 0), (8, 0), (9, 30), (15, 55), (16, 30),
     ]
 
 

@@ -182,8 +182,8 @@ def test_hourly_session_boundaries_never_mix_pre_regular_post_or_dates():
     rows.append(row(START + timedelta(days=3)))
     candles = source.candles_from_schwab_response({"candles": rows}, interval="1h")
     assert [(c.date.hour, c.date.minute, c.session, c.volume) for c in candles] == [
-        (9, 0, "pre", 20), (9, 30, "regular", 10), (15, 30, "regular", 20),
-        (16, 0, "post", 20), (9, 30, "regular", 10),
+        (9, 0, "extended", 20), (9, 30, "regular", 10), (15, 30, "regular", 20),
+        (16, 0, "extended", 20), (9, 30, "regular", 10),
     ]
 
 
@@ -384,9 +384,15 @@ def test_hourly_repeated_conversions_release_all_original_minutes(monkeypatch):
         return candles
 
     monkeypatch.setattr(source, "candles_from_json_rows", capture)
+    # 8 trading weekdays (skipping Sat/Sun, which are outside 23/5 hours).
+    weekdays = [
+        START.replace(hour=4, minute=0) + timedelta(days=d)
+        for d in range(14)
+        if (START + timedelta(days=d)).weekday() < 5
+    ][:8]
     rows = [
-        row(START.replace(hour=4, minute=0) + timedelta(days=day, minutes=minute))
-        for day in range(8) for minute in range(960)
+        row(day + timedelta(minutes=minute))
+        for day in weekdays for minute in range(960)
     ]
     assert len(rows) == 7680
     for _ in range(32):
@@ -399,9 +405,10 @@ def test_hourly_repeated_conversions_release_all_original_minutes(monkeypatch):
 
 
 def test_failed_hourly_aggregation_releases_original_stash():
+    # 20:30 ET falls inside the 20:00–21:00 daily pause (outside active 23/5).
     with pytest.raises(ValueError, match="outside"):
         source.candles_from_schwab_response(
-            {"candles": [row(START.replace(hour=3))]}, interval="1h",
+            {"candles": [row(START.replace(hour=20, minute=30))]}, interval="1h",
         )
     assert not normalize._PREBUILT_ARRAYS
 

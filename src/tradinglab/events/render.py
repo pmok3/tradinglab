@@ -27,7 +27,11 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date, datetime, time, timezone
 from typing import Any
+
+from ..core.session_calendar import trade_date
+from ..core.timezones import get_et, to_et
 
 # Glyph kind canonical strings (importers may match on these).
 GLYPH_EARNINGS_PAST = "E"
@@ -103,6 +107,103 @@ def _bar_index_for_ts(
         if cand_day == target_day:
             return i
     return -1
+
+
+@dataclass
+class _DayAnchors:
+    """Intraday anchor slots for one ET ``trade_date``.
+
+    * ``first_idx``    — first candle on the trade date (fallback when no RTH bar exists)
+    * ``rth_open_idx`` — first ``"regular"`` candle (09:30 ET open; BMO/div/split/untimed)
+    * ``amc_idx``      — first post-close candle in ``[16:00, 21:00)`` ET (AMC earnings)
+    * ``last_rth_idx`` — last ``"regular"`` candle (AMC fallback when Extended Hours is off)
+    """
+    first_idx: int
+    rth_open_idx: int = -1
+    amc_idx: int = -1
+    last_rth_idx: int = -1
+
+
+def _event_date(ts_ms: int) -> date:
+    """Resolve an event epoch-ms timestamp to its calendar/trade date.
+
+    Day-resolution records (exact UTC midnight, ``ts_ms % MS_PER_DAY == 0``)
+    keep their UTC calendar date so daily/synthetic events are never shifted
+    backward by UTC-to-ET conversion; intraday-timestamped events resolve to
+    their America/New_York wall date.
+    """
+    dt_utc = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc)
+    if ts_ms % MS_PER_DAY == 0:
+        return dt_utc.date()
+    return to_et(dt_utc).date()
+
+
+def _build_day_anchors(candles: Sequence[Any]) -> dict[date, _DayAnchors]:
+    """Map each ET ``trade_date`` to its intraday BMO/RTH/AMC anchor slots.
+
+    Daily candles stamped at exact ``00:00:00`` UTC preserve their calendar
+    date (avoiding a 1-day backward shift from UTC→ET conversion) and act as
+    both the RTH open and RTH close slot for that day.
+    """
+    et = get_et()
+    post_start = time(16, 0)
+    roll_start = time(21, 0)
+    anchors: dict[date, _DayAnchors] = {}
+    for i, c in enumerate(candles):
+        d = getattr(c, "date", None)
+        if d is None or not isinstance(d, datetime):
+            continue
+        is_utc_midnight = (
+            d.tzinfo == timezone.utc
+            and d.hour == 0
+            and d.minute == 0
+            and d.second == 0
+            and d.microsecond == 0
+        )
+        if is_utc_midnight:
+            tday = d.date()
+            et_time = time(9, 30)
+            is_daily = True
+        else:
+            et_dt = d.astimezone(et) if d.tzinfo is not None else d
+            tday = trade_date(d)
+            et_time = et_dt.time()
+            is_daily = False
+
+        slot = anchors.get(tday)
+        if slot is None:
+            slot = _DayAnchors(first_idx=i)
+            anchors[tday] = slot
+
+        sess = str(getattr(c, "session", "regular") or "regular")
+        if is_daily or sess == "regular":
+            if slot.rth_open_idx < 0:
+                slot.rth_open_idx = i
+            slot.last_rth_idx = i
+        if not is_daily and post_start <= et_time < roll_start and slot.amc_idx < 0:
+            slot.amc_idx = i
+    return anchors
+
+
+def _resolve_anchor_idx(
+    anchors: dict[date, _DayAnchors],
+    ts_ms: int,
+    *,
+    when: str = "",
+) -> int:
+    """Resolve an event timestamp + optional timing tag (``BMO``/``AMC``) to a bar index."""
+    slot = anchors.get(_event_date(ts_ms))
+    if slot is None:
+        return -1
+    if (when or "").strip().upper() == "AMC":
+        if slot.amc_idx >= 0:
+            return slot.amc_idx
+        if slot.last_rth_idx >= 0:
+            return slot.last_rth_idx
+        return slot.first_idx
+    if slot.rth_open_idx >= 0:
+        return slot.rth_open_idx
+    return slot.first_idx
 
 
 def _build_day_index_map(candles: Sequence[Any]) -> dict[int, int]:
@@ -277,15 +378,14 @@ def build_event_glyphs(
     forward_e = list(getattr(view, "forward_earnings", []) or [])
     forward_badges = list(getattr(view, "forward_badges", []) or [])
 
-    # Precompute UTC-day → first-bar-index ONCE so each event below is an
-    # O(1) lookup instead of an O(bars) re-scan. Turns projection from
-    # O(events × bars) into O(bars + events) — a measured ~7-9 ms/render
-    # saving on a busy symbol (many dividends/earnings in view).
-    day_map = _build_day_index_map(candles)
+    # Precompute ET trade_date → intraday anchor slots ONCE so each event below
+    # is an O(1) lookup: BMO/div/split/untimed anchor to 09:30 ET ("regular")
+    # and AMC anchors to 16:00 ET (falling back to last RTH → first bar).
+    anchors = _build_day_anchors(candles)
 
     for d in past_d:
         ts_ms = int(getattr(d, "ex_ts", 0) or 0)
-        idx = day_map.get(ts_ms // MS_PER_DAY, -1)
+        idx = _resolve_anchor_idx(anchors, ts_ms)
         if idx < 0:
             continue
         kind = str(getattr(d, "kind", "cash") or "cash")
@@ -300,7 +400,8 @@ def build_event_glyphs(
 
     for e in past_e:
         ts_ms = int(getattr(e, "ts", 0) or 0)
-        idx = day_map.get(ts_ms // MS_PER_DAY, -1)
+        when = str(getattr(e, "when", "") or "")
+        idx = _resolve_anchor_idx(anchors, ts_ms, when=when)
         if idx < 0:
             continue
         out.append(EventGlyph(
@@ -313,7 +414,8 @@ def build_event_glyphs(
 
     for e in forward_e:
         ts_ms = int(getattr(e, "ts", 0) or 0)
-        idx = day_map.get(ts_ms // MS_PER_DAY, -1)
+        when = str(getattr(e, "when", "") or "")
+        idx = _resolve_anchor_idx(anchors, ts_ms, when=when)
         if idx < 0:
             continue
         out.append(EventGlyph(

@@ -83,3 +83,26 @@ def test_find_session_open_empty_bars_returns_unchanged():
     b = Bars.from_candles([])
     assert find_session_open_index(b, 0) == 0
     assert find_session_open_index(b, 5) == 5
+
+
+def test_find_session_open_23_5_rolls_at_2100_et_not_utc_midnight():
+    """Sunday 21:00 ET through Monday 19:55 ET (crossing both ET and UTC
+    midnight) belongs to ONE trade_date session; Monday 21:00 ET starts the
+    next session."""
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    bars = Bars.from_candles([
+        # Trade date Mon Dec 7 (indices 0..3)
+        Candle(datetime(2026, 12, 6, 21, 0, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        Candle(datetime(2026, 12, 7, 0, 5, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        Candle(datetime(2026, 12, 7, 9, 30, tzinfo=et), 100, 101, 99, 100, 100, "regular"),
+        Candle(datetime(2026, 12, 7, 19, 55, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        # Trade date Tue Dec 8 (indices 4..5)
+        Candle(datetime(2026, 12, 7, 21, 0, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        Candle(datetime(2026, 12, 8, 9, 30, tzinfo=et), 100, 101, 99, 100, 100, "regular"),
+    ])
+    for idx in (0, 1, 2, 3):
+        assert find_session_open_index(bars, idx) == 0
+    for idx in (4, 5):
+        assert find_session_open_index(bars, idx) == 4

@@ -499,3 +499,54 @@ def test_all_source_files_parse_as_valid_python():
         "Files that failed to parse:\n  - "
         + "\n  - ".join(f"{f}: {e}" for f, e in bad)
     )
+
+
+def test_no_legacy_pre_post_session_tags_in_src():
+    """23/5 binary session model (AGENTS.md §7.41): production modules must not
+    construct or compare ``Candle.session`` against retired ``"pre"``/``"post"``
+    tags (use ``"regular"`` / ``"extended"`` / ``"gap"`` and clock predicates).
+    """
+    import re
+
+    pat = re.compile(
+        r"""\bsession\s*(?:==|!=)\s*["'](?:pre|post)["']"""
+        r"""|\bsession\s+in\s*[\(\{\[]\s*["'](?:pre|post)["']"""
+        r"""|\bsession\s*=\s*["'](?:pre|post)["']"""
+    )
+    findings: list[str] = []
+    for py in _all_py_files():
+        rel = py.relative_to(_SRC).as_posix()
+        for lineno, line in enumerate(py.read_text(encoding="utf-8").splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            if pat.search(line):
+                findings.append(f"{rel}:{lineno}: {stripped}")
+    assert not findings, (
+        "Legacy 'pre'/'post' session tag usage found in src/tradinglab/:\n  - "
+        + "\n  - ".join(findings)
+    )
+
+
+def test_no_chartstack_imports_in_src():
+    """ChartStack was permanently removed in v0.6.5 (Wave 0); forbid re-introduction."""
+    findings: list[str] = []
+    for py in _all_py_files():
+        rel = py.relative_to(_SRC).as_posix()
+        if "chartstack" in rel.lower():
+            findings.append(f"file path: {rel}")
+            continue
+        tree = ast.parse(py.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if "chartstack" in alias.name.lower():
+                        findings.append(f"{rel}:{node.lineno}: import {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if "chartstack" in mod.lower():
+                    findings.append(f"{rel}:{node.lineno}: from {mod} import ...")
+    assert not findings, (
+        "Removed ChartStack reference found in src/tradinglab/:\n  - "
+        + "\n  - ".join(findings)
+    )

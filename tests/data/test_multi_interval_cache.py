@@ -208,7 +208,7 @@ def test_on_1m_tick_propagates_to_higher_interval_buffers():
         Candle(
             date=datetime(2026, 5, 4, 9, 25),
             open=99.0, high=100.0, low=98.0, close=99.5, volume=500,
-            session="pre",
+            session="extended",
         )
     ]
 

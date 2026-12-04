@@ -171,3 +171,27 @@ def test_empty_and_tiny_series_do_not_raise():
         loc = _locator(candles, "5m")
         loc.axis.lim = (0, max(1, len(candles)))
         loc()  # must not raise
+
+
+def test_session_starts_roll_at_2100_et_not_calendar_midnight():
+    """23/5 sessions start at 21:00 ET (trade_date roll). Sunday 21:00 ET
+    through Monday 19:55 ET is ONE session (no midnight split, no phantom
+    Sunday session), and Monday 21:00 ET begins the next session."""
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    bars = [
+        # Trade date = Monday Dec 7 (indices 0..4)
+        SimpleNamespace(date=_dt.datetime(2026, 12, 6, 21, 0, tzinfo=et)),
+        SimpleNamespace(date=_dt.datetime(2026, 12, 6, 23, 55, tzinfo=et)),
+        SimpleNamespace(date=_dt.datetime(2026, 12, 7, 0, 0, tzinfo=et)),
+        SimpleNamespace(date=_dt.datetime(2026, 12, 7, 9, 30, tzinfo=et)),
+        SimpleNamespace(date=_dt.datetime(2026, 12, 7, 19, 55, tzinfo=et)),
+        # Trade date = Tuesday Dec 8 (indices 5..7)
+        SimpleNamespace(date=_dt.datetime(2026, 12, 7, 21, 0, tzinfo=et)),
+        SimpleNamespace(date=_dt.datetime(2026, 12, 8, 0, 0, tzinfo=et)),
+        SimpleNamespace(date=_dt.datetime(2026, 12, 8, 9, 30, tzinfo=et)),
+    ]
+    loc = _locator(bars, "5m")
+    assert loc._session_starts(bars) == [0, 5]
+

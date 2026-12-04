@@ -219,3 +219,24 @@ def test_decisions_csv_is_auditable_and_human_readable(tmp_path):
     assert "2025-04-29T15:05:00+00:00" in text
     assert "AAPL,long,vwap reclaim,5,line one line two" in text
     assert str(decision.ts) not in text
+
+
+def test_build_day_groups_uses_2100_et_trade_date():
+    """Sunday 21:30 EST trade and Monday 19:55 EST trade both belong to
+    Monday 2026-12-07's trade_date group (NOT Sunday or Tuesday UTC)."""
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    sun_overnight = int(_dt.datetime(2026, 12, 6, 21, 30, tzinfo=et).timestamp())
+    mon_post = int(_dt.datetime(2026, 12, 7, 19, 55, tzinfo=et).timestamp())
+    r = SessionResult(
+        spec=_spec(),
+        post_trades=[
+            _post(sun_overnight, 10.0, ref="sun-ext"),
+            _post(mon_post, 20.0, ref="mon-post"),
+        ],
+    )
+    groups = build_day_groups(r)
+    assert len(groups) == 1
+    assert groups[0].date_iso == "2026-12-07"
+    assert [row.post.ref_pre_trade_id for row in groups[0].rows] == ["sun-ext", "mon-post"]

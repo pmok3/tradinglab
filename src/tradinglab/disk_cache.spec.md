@@ -1,6 +1,6 @@
 # disk_cache.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Durable cache of fetched candle data, keyed by `(source, ticker, interval)`. Acts as a log of every bar we've ever seen for a key, so that historical bars which fall outside a provider's current window (e.g. yfinance's 60-day intraday cap) are retained across sessions. Freshness policy is **not** enforced here — sealed OHLCV bars are immutable facts; the caller (`ChartApp._cache_is_stale`) decides when to re-fetch.
@@ -8,9 +8,11 @@ Durable cache of fetched candle data, keyed by `(source, ticker, interval)`. Act
 ## File format — JSON Lines, NOT pickle (security audit C1)
 - On-disk file is `<source>__<ticker>__<interval>.jsonl` — one
   candle per line as a JSON object (`{"d": "ISO-8601", "o": …, "h":
-  …, "l": …, "c": …, "v": int, "s": "regular"}`). NaN price floats
+  …, "l": …, "c": …, "v": int, "s": "regular"|"extended"}`). NaN price floats
   (gap candles) are emitted as `null` and rehydrate to `math.nan`
-  so the format is strict-JSON valid.
+  so the format is strict-JSON valid. Clean break for 23/5: legacy
+  `"pre"`/`"post"` session values in old cache files are NOT translated on
+  read (users flush intraday caches on upgrade).
 - Prior versions used `pickle`. `pickle.load` is arbitrary-code-execution
   by design — any `.pkl` an attacker could plant in the cache directory
   (same-user malware, a "look at this chart" support hand-off, a

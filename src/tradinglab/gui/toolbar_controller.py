@@ -123,8 +123,8 @@ class ToolbarController:
 
             self._prepost_tooltip = _ToolTip(
                 prepost_cb,
-                "Show pre-market (04:00–09:30 ET) and after-hours "
-                "(16:00–20:00 ET) bars on intraday intervals.",
+                "Show extended-hours bars (23/5: Sun 21:00–Fri 20:00 ET, "
+                "excluding the 20:00–21:00 ET daily pause) on intraday intervals.",
             )
         except Exception:  # noqa: BLE001
             self._prepost_tooltip = None

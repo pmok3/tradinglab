@@ -190,7 +190,7 @@ def test_session_classification_propagates_to_emitted_candles():
     b = MinuteBarBuilder()
     events = b.apply_levelone(_trade(_at(4, 0, 5)))
     _, c = events[0]
-    assert c.session == "pre"
+    assert c.session == "extended"
 
 
 def test_receive_time_never_rewrites_historical_trade_timestamp():
@@ -234,13 +234,41 @@ def test_split_initial_image_keeps_volume_baseline_until_price_and_time_arrive()
     assert b.apply_levelone({"total_volume": 1100})[0][1].volume == 100
 
 
-@pytest.mark.parametrize("at", [_at(3, 59), _at(20, 0), _at(14, 30) + timedelta(days=2)])
+@pytest.mark.parametrize("at", [
+    _at(20, 0),                         # daily pause start
+    _at(20, 30),                        # daily pause mid
+    datetime(2026, 12, 11, 21, 0, tzinfo=ET),  # Friday night (weekend)
+    datetime(2026, 12, 12, 12, 0, tzinfo=ET),  # Saturday
+    datetime(2026, 12, 6, 20, 59, tzinfo=ET),  # Sunday before 21:00 open
+])
 def test_invalid_equity_session_snapshot_does_not_open_bar(at):
     assert MinuteBarBuilder().apply_levelone(_trade(at)) == []
 
 
+def test_23_5_overnight_accepts_sunday_2100_and_preserves_cumulative_across_midnight():
+    """Sunday 21:00 ET opens Monday's trade_date; crossing calendar midnight
+    (23:59 -> 00:00 ET) must NOT reset cumulative volume, while rolling to
+    Monday 21:00 ET DOES reset cumulative volume."""
+    b = MinuteBarBuilder()
+    sun_2100 = datetime(2026, 12, 6, 21, 0, tzinfo=ET)
+    ev0 = b.apply_levelone(_trade(sun_2100, price=100, volume=500))
+    assert len(ev0) == 1 and ev0[0][1].session == "extended"
+    # Adjacent minute crossing calendar midnight (23:59 -> 00:00) keeps baseline
+    b2 = MinuteBarBuilder()
+    sun_2359 = datetime(2026, 12, 6, 23, 59, tzinfo=ET)
+    mon_0000 = datetime(2026, 12, 7, 0, 0, tzinfo=ET)
+    b2.apply_levelone(_trade(sun_2359, price=100, volume=1000))
+    ev_mid = b2.apply_levelone(_trade(mon_0000, price=101, volume=1150))
+    assert len(ev_mid) == 1 and ev_mid[0][1].volume == 150
+    # Rolling past 21:00 ET pause resets cumulative volume baseline
+    mon_2100 = datetime(2026, 12, 7, 21, 0, tzinfo=ET)
+    ev_roll = b2.apply_levelone(_trade(mon_2100, price=102, volume=200))
+    assert len(ev_roll) == 1 and ev_roll[0][1].volume == 0
+
+
 @pytest.mark.parametrize("at,session", [
-    (_at(9, 30), "regular"), (_at(16, 0), "post"),
+    (_at(9, 30), "regular"), (_at(16, 0), "extended"),
+    (_at(21, 0), "extended"),
     (datetime(2024, 7, 1, 9, 30, tzinfo=ET), "regular"),
 ])
 def test_chart_session_classification_uses_et_in_winter_and_summer(at, session):

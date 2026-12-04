@@ -1,6 +1,6 @@
 # gui/watchlist_tab.py — Spec
 
-Last updated: 2026-09-14
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -199,10 +199,13 @@ larger; pinning makes a list reachable from the main UI.
 ### Recurring poll loop
 
 - `_watchlist_poll_in_rth_now() -> bool` — True iff wall-clock is
-  inside US regular trading hours (Mon–Fri, 09:30 incl. – 16:00 excl.
-  ET). **Delegates to `core.session_calendar.is_rth_now`** (single
-  owner of the RTH predicate); the old
-  `_WATCHLIST_POLL_RTH_OPEN_MIN`/`_CLOSE_MIN` class constants were
+  inside active 23/5 U.S. equity hours (Sun 21:00 – Fri 20:00 ET,
+  excluding the 20:00–21:00 pause, weekends, and cached holidays).
+  **Delegates to `core.session_calendar.is_market_open_now(include_extended=True)`**
+  so watchlist polling runs at one uniform cadence across all active hours
+  and slows down only when the market is closed. `_watchlist_candle_day`
+  uses `core.session_calendar.trade_date` (21:00 ET roll) so weeknight
+  `% change` compares against the prior trading day's close.
   removed. Holidays not handled (worst case: a few extra cache-fresh
   short-circuit hits on a holiday). Conservative fallback (`True`) when
   `zoneinfo` is unavailable so the user sees live-cadence polling

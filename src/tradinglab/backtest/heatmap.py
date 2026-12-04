@@ -440,15 +440,20 @@ def price_at_or_before(candles: Sequence[Candle], as_of_ts: int) -> float | None
 
 
 def session_date_of(as_of_ts: int | float) -> _dt.date:
-    """UTC session date of an epoch timestamp (ms or s).
+    """Canonical 21:00 ET ``trade_date`` of an epoch timestamp (ms or s).
 
-    Matches ``SandboxController.current_session_date()`` exactly, so the
-    heatmap's notion of "which day is in progress" is the same one the
-    replay engine gates daily-bar visibility with.
+    Matches ``SandboxController.current_session_date()`` and
+    ``LiveHeatmapContext.current_session_date()`` exactly, so the
+    heatmap's notion of "which session day is in progress" stays locked
+    across both live and sandbox modes (Sunday 21:00 ET rolls into
+    Monday; Monday 19:55 EST stays Monday despite crossing UTC midnight).
     """
-    return _dt.datetime.fromtimestamp(
+    from ..core.session_calendar import trade_date
+
+    dt_utc = _dt.datetime.fromtimestamp(
         int(_to_seconds(as_of_ts)), tz=_dt.timezone.utc
-    ).date()
+    )
+    return trade_date(dt_utc)
 
 
 def completed_session_closes(

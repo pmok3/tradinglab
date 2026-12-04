@@ -1,6 +1,6 @@
 # `exits/model.py`
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 Pure-logic data model for exit strategies. Tk-free, side-effect-free.
 
@@ -41,7 +41,7 @@ Groups must be **disjoint** (every leg_id in at most one group).
 
 ## EOD kill switch
 
-NOT a trigger kind. Strategy-level `eod_kill_switch: bool` + `eod_offset_min: int`. Evaluator fires a market exit for the full remaining qty at `session_close - eod_offset_min`. Default-on; default 5 min early.
+NOT a trigger kind. Strategy-level `eod_kill_switch: bool` + `eod_offset_min: int` + `eod_kill_cutoff: Literal["rth_close", "pause_2000"]`. Evaluator fires a market exit for the full remaining qty at `cutoff - eod_offset_min` (`16:00 ET` for default `"rth_close"`, or `20:00 ET` for `"pause_2000"`). Default-on; default `"rth_close"`; default 5 min early. Legacy JSON files lacking `eod_kill_cutoff` deserialize to `"rth_close"`.
 
 ## qty_pct semantics
 

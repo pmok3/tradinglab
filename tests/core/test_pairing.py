@@ -343,3 +343,57 @@ def test_keep_window_covered_window_adds_nothing():
     assert len(a) == len(a2)
 
 
+# ---------------------------------------------------------------------------
+# 23/5 trade_date alignment (21:00 ET roll) & binary extended-hours filtering
+# ---------------------------------------------------------------------------
+
+def test_intraday_sunday_2100_aligns_with_monday_trade_date():
+    """Sunday 2026-12-06 21:05 ET belongs to Monday 2026-12-07's trade_date.
+    When primary has Sunday overnight bars and compare starts Monday 09:30 ET,
+    both share Monday's trade_date — Sunday's bar must be kept (with a compare
+    gap) instead of clipped out by calendar-date lo_day."""
+    sun_2105 = Candle(
+        date=dt.datetime(2026, 12, 6, 21, 5, tzinfo=ET),
+        open=100.0, high=101.0, low=99.5, close=100.5,
+        volume=200, session="extended",
+    )
+    mon_0930_p = Candle(
+        date=dt.datetime(2026, 12, 7, 9, 30, tzinfo=ET),
+        open=101.0, high=102.0, low=100.5, close=101.5,
+        volume=1000, session="regular",
+    )
+    mon_0930_c = Candle(
+        date=dt.datetime(2026, 12, 7, 9, 30, tzinfo=ET),
+        open=200.0, high=201.0, low=199.5, close=200.5,
+        volume=2000, session="regular",
+    )
+    out_p, out_c = align_pair([sun_2105, mon_0930_p], [mon_0930_c], interval="5m")
+    assert len(out_p) == len(out_c) == 2
+    assert out_p[0] is sun_2105
+    assert out_c[0].is_gap
+    assert out_p[1] is mon_0930_p
+    assert out_c[1] is mon_0930_c
+
+
+def test_apply_pair_filter_uses_binary_extended_session():
+    ext_p = Candle(
+        date=dt.datetime(2026, 12, 6, 21, 5, tzinfo=ET),
+        open=100.0, high=101.0, low=99.5, close=100.5,
+        volume=200, session="extended",
+    )
+    reg_p = _intraday(dt.date(2026, 12, 7), dt.time(9, 30), 101.0)
+    ext_c = Candle(
+        date=dt.datetime(2026, 12, 6, 21, 5, tzinfo=ET),
+        open=200.0, high=201.0, low=199.5, close=200.5,
+        volume=200, session="extended",
+    )
+    reg_c = _intraday(dt.date(2026, 12, 7), dt.time(9, 30), 201.0)
+
+    p_on, c_on = apply_pair_filter_and_align([ext_p, reg_p], [ext_c, reg_c], "5m", True)
+    assert len(p_on) == 2 and len(c_on) == 2
+    p_off, c_off = apply_pair_filter_and_align([ext_p, reg_p], [ext_c, reg_c], "5m", False)
+    assert len(p_off) == 1 and p_off[0] is reg_p
+    assert len(c_off) == 1 and c_off[0] is reg_c
+
+
+

@@ -504,14 +504,18 @@ Contract: `gui/_modal_base.spec.md`. Pinned by `test_modal_invariants.py` (every
 concrete modal subclass must guard or be explicitly exempt),
 `test_combobox_wheel_guard.py`, and the per-dialog wheel-guard tests.
 
-### 7.12 EOD kill switch MUST flatten on RTH bars only (no postmarket)
+### 7.12 EOD kill switch defaults to RTH close (optional 20:00 pause cutoff)
 
-Both the per-day rollover kill and the end-of-run kill walk back to the last regular
--session bar and fill at its **close** (market-on-close); flattening on a 19:55 ET
-print produces wildly wrong P&L. `TIME_OF_DAY` exits are a separate path and still
-fire at their authored cutoff — don't extend the RTH gate to them. Spec:
-`evaluator.spec.md`. Tests: `test_eod_postmarket.py` (both `..._at_rth_close_not_open`
-cases plus TIME_OF_DAY isolation).
+By default (`eod_kill_cutoff="rth_close"`), both the per-day rollover kill and the
+end-of-run kill walk back to the last regular-session bar and fill at its **close**
+(market-on-close); flattening on a 19:55 ET print produces wildly wrong P&L for an RTH
+strategy. Opting into `eod_kill_cutoff="pause_2000"` intentionally flattens on the
+last active 23/5 bar before the daily 20:00 ET pause instead. `TIME_OF_DAY` exits are
+a separate path and still fire at their authored cutoff — don't extend the RTH gate to
+them. In the live `ExitEvaluator`, bars at `>= 21:00` start the next `trade_date` and
+must never trip the prior session's EOD kill. Specs: `exits/{model,evaluator}.spec.md`,
+`strategy_tester/evaluator.spec.md`. Tests: `test_eod_postmarket.py`,
+`tests/exits/test_evaluator.py`.
 
 ### 7.13 Strategy tester defaults to RTH-only filtering
 
@@ -975,6 +979,48 @@ Standard cases live in `tests/unit/gui/test_window_width.py`, popup cases in
 callbacks and data isolated; use the shared Tk fixture in `tests/conftest.py`,
 not a second root. Preserve the adversarial checker/discovery tests when changing
 the guard.
+
+---
+
+### 7.41 23/5 U.S. equities session model: binary `"regular"` / `"extended"` + 21:00 ET `trade_date`
+
+U.S. equities trade **23/5** (Sunday `21:00 ET` → Friday `20:00 ET`, with a daily
+`20:00–21:00 ET` maintenance pause and weekend close). Regular trading hours remain
+unchanged (`09:30–16:00 ET`).
+
+- **Binary `Candle.session` tags only**: `"regular"`, `"extended"`, or `"gap"`.
+  Legacy `"pre"` / `"post"` tags are retired everywhere (clean break, no read
+  compat; enforced by `test_codebase_invariants.py::test_no_legacy_pre_post_session_tags_in_src`).
+  Chart shading derives its two visual tints from each bar's ET clock (`21:00–09:30`
+  pre-open vs `16:00–20:00` post-close) rather than storing separate tags; tooltips
+  use a unified `[EXT]` prefix and live status badges are `OPEN` / `EXTENDED` / `CLOSED`.
+- **Canonical 21:00 ET `trade_date`**: `core.session_calendar.trade_date(dt)` adds
+  `+1 calendar day` iff `et_dt.time() >= 21:00`. Sunday `21:00–23:59 ET` belongs to
+  Monday; Monday `19:00–19:59 EST` (past UTC midnight) stays Monday. Used consistently
+  by chart X-axis session starts, VWAP, Prior Day H/L/C, AVWAP, `events/render.py`,
+  `scanner/{session,fields}.py`, `entries/evaluator.py`, `strategy_tester/`, and
+  `backtest/{deck,aggregation,heatmap,performance,replay}.py`.
+- **Daily `00:00 UTC` preservation trap**: Daily/weekly/monthly candles stamped at
+  exact `00:00:00 UTC` convert to `19:00/20:00 ET` of the prior day (`< 21:00 ET`).
+  Always apply `trade_date()` only to **intraday** bars and preserve `.date()` directly
+  for daily+ bars / exact `00:00:00 UTC` records.
+- **External U.S. market holiday cache**: `core/market_holidays.py` fetches NYSE's
+  official hours/calendars page into `%LOCALAPPDATA%\TradingLab\market_holidays.json`
+  (7-day TTL, coalesced non-blocking background refresh, skipped under pytest, graceful
+  offline fallback). Live market-state / polling / heatmap use it; pure `trade_date`
+  stays holiday-free so scalar and vectorized NumPy paths stay bit-for-bit identical.
+- **Session-anchored rules**: `VWAP`, `AVWAP`, and `Prior Day H/L/C` follow the
+  chart's Extended Hours toggle (`AVWAP` anchors on any non-gap bar); `Volume-ToD`
+  and `today_upsample` stay strictly RTH-only (`09:30–16:00 ET`); `RVOL`/`RRVOL`
+  `regular_plus_premarket` derives `04:00–09:30 ET` from bar timestamps; scanner
+  `bars_since_open` stays anchored to `09:30 ET` while `time_of_day` returns ET
+  minutes (`0–1439`).
+
+Specs: `core/{session_calendar,market_holidays}.spec.md`, `models.spec.md`,
+`rendering.spec.md`, `indicators/sessions.spec.md`, `events/render.spec.md`,
+`scanner/{session,fields}.spec.md`, `streaming/resampler.spec.md`. Tests:
+`tests/core/{test_market_holidays,test_session_calendar,test_binary_session_model}.py`,
+smoke `check_d95_23_5_extended_hours_and_sandbox_skip_rth`.
 
 ---
 

@@ -23,9 +23,11 @@ from ..models import Candle
 def fetch_synthetic_data(ticker: str = "AMD", interval: str = "1d") -> list[Candle] | None:
     """Generate a synthetic random-walk OHLCV history for testing.
 
-    For intraday intervals the generator emits bars across the full
-    pre-market (04:00 ET) → post-market (20:00 ET) window on each trading
-    day, with each bar tagged ``pre`` / ``regular`` / ``post``. Extended-hours
+    For intraday intervals the generator emits bars across the full 23/5
+    US-equity schedule: Sunday 21:00 ET through Friday 20:00 ET (each
+    trading day runs ``(day - 1) 21:00`` → ``day 20:00`` ET, skipping the
+    daily ``20:00–21:00`` ET pause and weekends), with each bar tagged
+    binary ``"regular"`` (09:30–16:00 ET) or ``"extended"``. Extended-hours
     bars are given a small-volume bias (~15% of RTH) to mimic thinner
     liquidity, which is useful for exercising the extended-hours toggle.
 
@@ -86,25 +88,33 @@ def _step(rng: random.Random, price: float, vol_scale: float) -> tuple:
 
 
 def _gen_intraday(rng, base_price, interval, step_min, days):
-    """Generate intraday bars from 04:00→20:00 ET, 5 days per week, ``days`` total."""
+    """Generate 23/5 intraday bars: (day-1) 21:00 -> day 20:00 ET per trading day.
+
+    Emits Sunday 21:00 -> Friday 20:00 ET (including Sunday night extended
+    bars belonging to Monday's trade_date), skipping the daily 20:00–21:00
+    ET maintenance pause and Friday 20:00 -> Sunday 21:00 weekend close.
+    """
     candles: list[Candle] = []
     price = base_price
-    # Start ``days`` business days ago at 04:00 ET.
+    # Start ``days`` calendar days ago, generating full 23/5 sessions for
+    # every Mon-Fri trade_date.
     end = datetime.now().replace(hour=20, minute=0, second=0, microsecond=0)
     start_date = (end - timedelta(days=days)).date()
     day = start_date
     while day <= end.date():
-        if day.weekday() >= 5:  # skip weekends
+        if day.weekday() >= 5:  # weekends have no trade_date
             day += timedelta(days=1)
             continue
-        t = datetime.combine(day, datetime.min.time()).replace(hour=4)
-        day_end = t.replace(hour=20)
+        # Trade date ``day`` opens on (day - 1) at 21:00 ET (Sunday 21:00 for Monday)
+        # and runs continuously until ``day`` at 20:00 ET (leaving 20:00–21:00 paused).
+        t = datetime.combine(day - timedelta(days=1), datetime.min.time()).replace(hour=21)
+        day_end = datetime.combine(day, datetime.min.time()).replace(hour=20)
         while t < day_end:
             session = classify_session(t.hour, t.minute)
             # Intraday step ≈ daily_vol / sqrt(bars_per_day); ~78 RTH 5m bars.
             vol_scale = (step_min / 390) ** 0.5
             o, h, l, c, price = _step(rng, price, vol_scale)
-            # Pre/post volume is a small fraction of RTH.
+            # Extended-hours volume is a small fraction of RTH.
             rth_vol = rng.randint(50_000, 500_000)
             volume = rth_vol if session == "regular" else int(rth_vol * 0.15)
             candles.append(Candle(

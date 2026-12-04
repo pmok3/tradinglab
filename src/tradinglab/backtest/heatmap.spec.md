@@ -1,6 +1,6 @@
 # backtest/heatmap.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Pure metric + geometry layer for the sandbox heatmap. Turns candles,
@@ -60,9 +60,10 @@ model it returns. See [`docs/SANDBOX_HEATMAP.md`](../../../docs/SANDBOX_HEATMAP.
   last candle at/before `as_of_ts` (no-future-leakage lookup; ms→s
   normalized; ascending candles; NaN-close bars skipped). **Intraday
   series only** — see Invariant 6.
-- `session_date_of(as_of_ts) -> date` — UTC session date of an epoch
+- `session_date_of(as_of_ts) -> date` — canonical 21:00 ET `trade_date` of an epoch
   timestamp (ms or s), identical to
-  `SandboxController.current_session_date()`.
+  `SandboxController.current_session_date()` and
+  `LiveHeatmapContext.current_session_date()`.
 - `completed_session_closes(daily_candles, as_of_ts, *, count=1) -> tuple[float, ...]`
   — closes of the last `count` **completed** daily sessions, oldest-first.
   A daily bar counts only when its session date is *strictly before* the

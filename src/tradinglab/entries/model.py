@@ -608,15 +608,8 @@ def validate_strategy(strategy: EntryStrategy) -> list[str]:
         errs.append(
             f"arm_window_end must be HH:MM, got {strategy.arm_window_end!r}"
         )
-    if (
-        _HHMM_RE.match(strategy.arm_window_start)
-        and _HHMM_RE.match(strategy.arm_window_end)
-        and strategy.arm_window_start > strategy.arm_window_end
-    ):
-        errs.append(
-            f"arm_window_start ({strategy.arm_window_start}) must be <= "
-            f"arm_window_end ({strategy.arm_window_end})"
-        )
+    # Note: arm_window_start > arm_window_end is permitted for 23/5
+    # midnight-wrapping windows (e.g. "21:00" -> "03:30" ET).
 
     return errs
 

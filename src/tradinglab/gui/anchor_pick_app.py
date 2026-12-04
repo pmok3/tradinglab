@@ -221,14 +221,13 @@ class AnchorPickAppMixin:
             except Exception:  # noqa: BLE001
                 pass
             return True
-        # Snap forward to the nearest non-gap regular-session bar
-        # (matches the AVWAP compute eligibility rule). If the user
-        # clicked a pre/post bar we want the stored anchor to be a
-        # bar the indicator can actually start on.
+        # Snap forward to the nearest non-gap bar (matches AVWAP eligibility;
+        # follows the chart's Extended Hours toggle so extended bars can be
+        # anchored directly when visible).
         snap_idx = idx
         while snap_idx < len(candles):
             c = candles[snap_idx]
-            if not getattr(c, "is_gap", False) and c.session == "regular":
+            if not getattr(c, "is_gap", False):
                 break
             snap_idx += 1
         if snap_idx >= len(candles):

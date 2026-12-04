@@ -58,6 +58,10 @@ Subscribes once to `IndicatorManager`. Filters to `{"add", "remove", "update", "
 ### Deferred indicator render (Manage Indicators "Apply")
 A depth counter `_defer_indicator_render` (init `0`) is checked at the top of `_on_indicator_event`: when `> 0` the redraw scheduling is skipped, so manager mutations do not repaint the chart. The Manage Indicators dialog (`gui/indicator_dialog.py`) brackets its lifetime with `_begin_defer_indicator_render()` / `_end_defer_indicator_render()` (balanced, depth-counted) and pushes the accumulated state onto the chart with `_flush_indicator_render()` (its Apply button / Ctrl+Return, and implicitly on Save-and-Close). `_flush_indicator_render` cancels any pending scheduled render so it can't double-paint. `_indicator_render_count` increments on every real render (scheduled, fallback, or flushed) and exists purely as a test seam for the deferred-render meta-test. The single-overlay quick-edit popup (`_PerIndicatorDialog`, `_DEFERS_RENDER=False`) never engages this path — it renders live. Menu Add / Clear / Load-Preset and config load never increment the counter, so they render immediately. Pinned by `tests/unit/gui/test_indicator_apply_defer.py`.
 
+### 23/5 session & holiday calendar wiring
+- `_intraday_session_open(now_epoch)` delegates to `core.session_calendar.is_market_open_now(now_epoch, include_extended=True)` — active Sunday `21:00 ET` through Friday `20:00 ET`, closed during the daily `20:00–21:00 ET` pause, weekends, and U.S. equity holidays.
+- `__init__` kicks off a non-blocking `core.market_holidays.refresh_if_needed_async()` (skipped under `PYTEST_CURRENT_TEST` so tests remain offline and deterministic).
+
 ## Dependencies
 - Internal: `. (constants, models, formatting, settings, disk_cache, rendering)`, `.core.*`, `.data.*`, `.indicators.* (factories, manager, render)`, `.streaming.*`, `.watchlists.*`, `.gui.* (dialogs, interaction, workers, watchlist_tab, polling, x_axis_locator, geometry_store, live_price_overlay, ...)`, `.backtest.replay`.
 - External: `tkinter`/`ttk`, `matplotlib` (Figure, FigureCanvasTkAgg, dates, ticker), `numpy`, `threading`, `queue.Queue`, `concurrent.futures`.

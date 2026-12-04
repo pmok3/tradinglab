@@ -1,6 +1,6 @@
 # indicators/avwap.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Anchored Volume-Weighted Average Price. Cumulates
@@ -45,7 +45,8 @@ Manage Indicators dialog or in a per-indicator popup):
    "Click a bar to anchor VWAP — Esc to cancel".
 4. `InteractionMixin._on_button_press` short-circuits the next
    left-click to `_handle_anchor_pick_click`, which snaps to the
-   nearest non-gap regular-session bar at or after the click and
+   nearest non-gap bar at or after the click (regular or extended,
+   following the chart's Extended Hours toggle) and
    writes the anchor into the config via
    `IndicatorManager.update(config_id, params=...)`. WHERE it writes
    depends on the config's mode and the SLOT the click landed in:

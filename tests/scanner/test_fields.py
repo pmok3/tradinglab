@@ -119,22 +119,51 @@ def test_hod_lod_prefix_only():
     assert builtin_compute("lod")(b, 4, {}) == 99.0  # earliest low
 
 
-def test_hod_lod_resets_per_calendar_day():
-    day1 = _make_candles(3, start=datetime(2026, 5, 4, 9, 30, tzinfo=timezone.utc))
-    day2 = _make_candles(3, base=200.0,
-                         start=datetime(2026, 5, 5, 9, 30, tzinfo=timezone.utc))
-    b = BarsNp.from_candles(day1 + day2)
-    # Last bar of day2 → HOD only includes day2 bars (200/201/202 highs).
-    assert builtin_compute("hod")(b, 5, {}) == 203.0  # 202 + 1
-    assert builtin_compute("lod")(b, 5, {}) == 199.0  # 200 - 1
+def test_hod_lod_resets_per_et_trade_date_not_utc_midnight():
+    """HOD/LOD group by canonical 21:00 ET trade_date: bars from Sun 21:00 ET
+    through Mon 19:55 ET (crossing both ET midnight and UTC midnight) share
+    Monday's trade_date, and Mon 21:00 ET resets for Tuesday."""
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    mon_session = [
+        Candle(datetime(2026, 12, 6, 21, 0, tzinfo=et), 100, 110, 95, 102, 500, "extended"),
+        Candle(datetime(2026, 12, 7, 9, 30, tzinfo=et), 102, 105, 100, 103, 1000, "regular"),
+        # 19:55 EST = Dec 8 00:55 UTC (past UTC midnight!) — STILL Monday's trade_date!
+        Candle(datetime(2026, 12, 7, 19, 55, tzinfo=et), 103, 104, 101, 102, 300, "extended"),
+    ]
+    tue_session = [
+        # 21:00 EST = Tuesday Dec 8 trade_date -> HOD/LOD MUST reset here
+        Candle(datetime(2026, 12, 7, 21, 0, tzinfo=et), 200, 203, 199, 201, 400, "extended"),
+        Candle(datetime(2026, 12, 8, 9, 30, tzinfo=et), 201, 205, 200, 204, 1000, "regular"),
+    ]
+    b = BarsNp.from_candles(mon_session + tue_session)
+    # Bar 2 (Mon 19:55 EST, past UTC midnight) still carries Sun 21:00's high=110, low=95
+    assert builtin_compute("hod")(b, 2, {}) == 110.0
+    assert builtin_compute("lod")(b, 2, {}) == 95.0
+    # Bar 3 (Mon 21:00 EST -> Tue trade_date) resets HOD/LOD to 203/199
+    assert builtin_compute("hod")(b, 3, {}) == 203.0
+    assert builtin_compute("lod")(b, 3, {}) == 199.0
+    assert builtin_compute("hod")(b, 4, {}) == 205.0
 
 
-def test_time_of_day_minutes_utc():
-    # 9:30 UTC = 9*60+30 = 570 minutes.
-    candles = _make_candles(2, start=datetime(2026, 5, 4, 9, 30, tzinfo=timezone.utc))
+def test_time_of_day_minutes_et():
+    """time_of_day returns ET minutes since midnight (0–1439), DST-invariant."""
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    # Both EST (Dec 7) and EDT (May 4) 09:30 ET == 570 minutes; 21:00 ET == 1260.
+    candles = [
+        Candle(datetime(2026, 5, 4, 9, 30, tzinfo=et), 100, 101, 99, 100, 100, "regular"),
+        Candle(datetime(2026, 5, 4, 9, 35, tzinfo=et), 100, 101, 99, 100, 100, "regular"),
+        Candle(datetime(2026, 12, 6, 21, 0, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        Candle(datetime(2026, 12, 7, 9, 30, tzinfo=et), 100, 101, 99, 100, 100, "regular"),
+    ]
     b = BarsNp.from_candles(candles)
     assert builtin_compute("time_of_day")(b, 0, {}) == 570.0
     assert builtin_compute("time_of_day")(b, 1, {}) == 575.0
+    assert builtin_compute("time_of_day")(b, 2, {}) == 1260.0
+    assert builtin_compute("time_of_day")(b, 3, {}) == 570.0
 
 
 def test_bars_since_open_starts_at_zero():
@@ -144,18 +173,24 @@ def test_bars_since_open_starts_at_zero():
     assert builtin_compute("bars_since_open")(b, 3, {}) == 3.0
 
 
-def test_bars_since_open_with_premarket_prefix():
-    pre = _make_candles(2,
-                        start=datetime(2026, 5, 4, 8, 0, tzinfo=timezone.utc),
-                        session="pre")
-    reg = _make_candles(3, base=110.0,
-                        start=datetime(2026, 5, 4, 9, 30, tzinfo=timezone.utc),
-                        session="regular")
-    b = BarsNp.from_candles(pre + reg)
-    # First two bars (pre): no regular bar yet today → 0.
+def test_bars_since_open_stays_anchored_to_rth_open_with_23_5_extended_prefix():
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    ext = [
+        Candle(datetime(2026, 12, 6, 21, 0, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        Candle(datetime(2026, 12, 7, 8, 0, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+    ]
+    reg = [
+        Candle(datetime(2026, 12, 7, 9, 30, tzinfo=et), 110, 111, 109, 110, 1000, "regular"),
+        Candle(datetime(2026, 12, 7, 9, 35, tzinfo=et), 111, 112, 110, 111, 1000, "regular"),
+        Candle(datetime(2026, 12, 7, 9, 40, tzinfo=et), 112, 113, 111, 112, 1000, "regular"),
+    ]
+    b = BarsNp.from_candles(ext + reg)
+    # Overnight & pre-open extended bars: no regular bar yet today → 0.
     assert builtin_compute("bars_since_open")(b, 0, {}) == 0.0
     assert builtin_compute("bars_since_open")(b, 1, {}) == 0.0
-    # First regular bar at index 2: bars_since_open = 0.
+    # First regular bar at index 2 (09:30 ET): bars_since_open = 0, then 1, 2.
     assert builtin_compute("bars_since_open")(b, 2, {}) == 0.0
     assert builtin_compute("bars_since_open")(b, 3, {}) == 1.0
     assert builtin_compute("bars_since_open")(b, 4, {}) == 2.0

@@ -124,28 +124,28 @@ def test_rth_filter_is_idempotent():
 
 def test_rth_filter_actually_removes_extended_bars():
     """Anti-vacuity: idempotence is trivial if the filter is a no-op."""
+    from tradinglab.core.session_calendar import is_pre_open_window
     from tradinglab.strategy_tester.runner import _filter_rth_only
 
     cs = ms.candles("RTH", "5m", scenario="extended", days=5, tz_aware=True)
-    assert any(c.session in ("pre", "post") for c in cs), (
+    assert any(c.session == "extended" for c in cs), (
         "fixture has no extended bars")
     filtered = _filter_rth_only(cs)
     assert 0 < len(filtered) < len(cs), "filter removed nothing (or everything)"
-    assert not any(c.session == "pre" for c in filtered), (
-        "premarket bars must never survive the RTH filter")
+    assert not any(
+        c.session == "extended" and is_pre_open_window(c.date.hour, c.date.minute)
+        for c in filtered
+    ), "pre-open extended bars must never survive the RTH filter"
 
 
 def test_rth_filter_keeps_exactly_the_1600_boundary_bar():
     """Pin the deliberate closed-vs-half-open split in ``session_calendar``.
 
     ``classify_session`` is HALF-OPEN — a bar stamped exactly 16:00 is the
-    first ``"post"`` bar — while ``is_regular_session`` is CLOSED, so 16:00
-    still counts as regular for the trading kernel. The RTH filter uses the
-    latter, so exactly one ``"post"``-labelled bar per session survives.
-
-    That asymmetry is documented and intentional (``core/session_calendar.py``
-    module docstring), but it is surprising enough that it deserves an
-    explicit test rather than being discovered during an incident.
+    first ``"extended"`` bar — while ``is_regular_session`` is CLOSED, so
+    16:00 still counts as regular for the trading kernel. The RTH filter uses
+    the latter, so exactly one ``"extended"``-labelled bar at 16:00 per
+    session survives.
     """
     from tradinglab.strategy_tester.runner import _filter_rth_only
 
@@ -155,7 +155,7 @@ def test_rth_filter_keeps_exactly_the_1600_boundary_bar():
     survivors = [c for c in _filter_rth_only(cs) if c.session != "regular"]
     assert len(survivors) == days, (
         f"expected exactly one boundary bar per session, got {len(survivors)}")
-    assert all(c.session == "post" for c in survivors)
+    assert all(c.session == "extended" for c in survivors)
     assert {c.date.strftime("%H:%M") for c in survivors} == {"16:00"}
 
 

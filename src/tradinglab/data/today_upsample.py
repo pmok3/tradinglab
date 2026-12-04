@@ -28,6 +28,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
 
+from ..core.session_calendar import trade_date
 from ..core.timezones import get_et
 from ..models import Candle
 
@@ -47,33 +48,18 @@ SUPPORTED_INTERVALS: frozenset[str] = frozenset({"1d"})
 
 
 def _et_date_of(dt: datetime) -> date:
-    """Return the US-Eastern calendar date for an OHLCV timestamp.
-
-    - tz-aware → convert to ET via :mod:`zoneinfo` (falls back to a
-      naive ``-5h`` offset when tzdata is missing — conservative).
-    - tz-naive → return ``dt.date()`` directly. Tz-naive intraday
-      candles in this codebase are treated as already-in-ET (see
-      ``models.spec.md``).
-    """
-    if dt.tzinfo is None:
-        return dt.date()
-    et = get_et()
-    if et is not None:
-        return dt.astimezone(et).date()
-    # tzdata-less fallback: assume UTC and shift -5h. Off by one for
-    # ~10% of the year (EDT vs EST), but only matters across midnight
-    # ET which RTH never straddles.
-    return (dt.astimezone(timezone.utc) - timedelta(hours=5)).date()
+    """Return the canonical US-Eastern ``trade_date`` (21:00 ET roll) for ``dt``."""
+    return trade_date(dt)
 
 
 def _today_et(now: datetime | None = None) -> date:
-    """Return today's US-Eastern calendar date."""
+    """Return the current US-Eastern ``trade_date`` (21:00 ET roll)."""
     if now is not None:
-        return _et_date_of(now if now.tzinfo else now.replace(tzinfo=timezone.utc))
+        return trade_date(now if now.tzinfo else now.replace(tzinfo=timezone.utc))
     et = get_et()
     if et is not None:
-        return datetime.now(et).date()
-    return (datetime.now(timezone.utc) - timedelta(hours=5)).date()
+        return trade_date(datetime.now(et))
+    return trade_date((datetime.now(timezone.utc) - timedelta(hours=5)).replace(tzinfo=None))
 
 
 def synthesize_today_daily_candle(
@@ -158,7 +144,7 @@ def daily_last_bar_is_today(
     if today_et is None:
         today_et = _today_et()
     try:
-        return _et_date_of(daily[-1].date) >= today_et
+        return daily[-1].date.date() >= today_et
     except Exception:  # noqa: BLE001
         return False
 
@@ -171,7 +157,7 @@ def upsample_daily_with_today(
 ) -> list[Candle]:
     """Append (or overwrite) today's synthetic daily candle.
 
-    - When the daily series' most recent bar's ET date already equals
+    - When the daily series' most recent bar's date already equals
       today's, overwrite it (the provider has emitted a partial bar
       that we improve with finer-grained running OHLCV).
     - Otherwise append the synthetic bar.
@@ -190,7 +176,7 @@ def upsample_daily_with_today(
     if synth is None:
         return base
     synth_date = _et_date_of(synth.date)
-    if base and _et_date_of(base[-1].date) == synth_date:
+    if base and base[-1].date.date() == synth_date:
         base[-1] = synth
     else:
         base.append(synth)

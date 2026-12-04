@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import datetime as _dt
 
+from ..core.session_calendar import trade_date as _et_trade_date
 from ..models import Candle
 
 INTERVAL_MINUTES = {
@@ -118,10 +119,11 @@ def aggregate(
 
     for c in primary_candles:
         d = c.date
-        date_only = d.date()
+        date_only = _et_trade_date(d)
         if date_only != last_date:
-            # New session — reset the anchor so 1h buckets line up
-            # with session-open rather than UTC-clock midnight.
+            # New 21:00 ET trade_date session — reset the anchor so 1h
+            # buckets line up with session-open and stay contiguous across
+            # ET/UTC midnight inside a 23/5 session.
             session_anchor = d
             last_date = date_only
         # Bucket index relative to today's session anchor.

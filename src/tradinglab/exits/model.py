@@ -48,10 +48,17 @@ __all__ = [
     "validate_strategy",
     "migrate",
     "CURRENT_SCHEMA_VERSION",
+    "EOD_KILL_CUTOFF_RTH",
+    "EOD_KILL_CUTOFF_PAUSE",
+    "EOD_KILL_CUTOFFS",
 ]
 
 
 CURRENT_SCHEMA_VERSION: int = 2
+
+EOD_KILL_CUTOFF_RTH: str = "rth_close"
+EOD_KILL_CUTOFF_PAUSE: str = "pause_2000"
+EOD_KILL_CUTOFFS: tuple[str, ...] = (EOD_KILL_CUTOFF_RTH, EOD_KILL_CUTOFF_PAUSE)
 
 
 class TriggerKind(str, Enum):
@@ -385,6 +392,7 @@ class ExitStrategy:
     oco_groups: list[OCOGroup] = field(default_factory=list)
     eod_kill_switch: bool = True
     eod_offset_min: int = 5
+    eod_kill_cutoff: str = EOD_KILL_CUTOFF_RTH
     schema_version: int = CURRENT_SCHEMA_VERSION
     created_with: CreatedWith = field(default_factory=CreatedWith)
     created_at: str = field(default_factory=_utcnow_iso)
@@ -399,6 +407,7 @@ class ExitStrategy:
             "oco_groups": [g.to_dict() for g in self.oco_groups],
             "eod_kill_switch": self.eod_kill_switch,
             "eod_offset_min": self.eod_offset_min,
+            "eod_kill_cutoff": self.eod_kill_cutoff,
             "schema_version": self.schema_version,
             "created_with": self.created_with.to_dict(),
             "created_at": self.created_at,
@@ -433,6 +442,7 @@ class ExitStrategy:
             oco_groups=[OCOGroup.from_dict(g) for g in oco_raw],
             eod_kill_switch=bool(d.get("eod_kill_switch", True)),
             eod_offset_min=int(d.get("eod_offset_min", 5)),
+            eod_kill_cutoff=str(d.get("eod_kill_cutoff") or EOD_KILL_CUTOFF_RTH),
             schema_version=CURRENT_SCHEMA_VERSION,
             created_with=CreatedWith.from_dict(d.get("created_with", {})),
             created_at=str(d.get("created_at", _utcnow_iso())),
@@ -452,7 +462,8 @@ def validate_strategy(strategy: ExitStrategy) -> list[str]:
     Callers (storage, GUI) can decide whether to refuse-save on errors
     (we do) or merely warn. Errors covered:
 
-    - Top-level: ``name`` non-empty, ``eod_offset_min >= 0``.
+    - Top-level: ``name`` non-empty, ``eod_offset_min >= 0``,
+      ``eod_kill_cutoff`` in :data:`EOD_KILL_CUTOFFS`.
     - Legs: non-empty ``id``, every ``leg.id`` is unique within the
       strategy, every leg has at least one trigger when enabled.
     - Triggers: tagged-union completeness (e.g. limit must have a
@@ -467,6 +478,11 @@ def validate_strategy(strategy: ExitStrategy) -> list[str]:
         errs.append("strategy name is empty")
     if strategy.eod_offset_min < 0:
         errs.append(f"eod_offset_min must be >= 0, got {strategy.eod_offset_min}")
+    if strategy.eod_kill_cutoff not in EOD_KILL_CUTOFFS:
+        errs.append(
+            f"eod_kill_cutoff must be one of {EOD_KILL_CUTOFFS}, "
+            f"got {strategy.eod_kill_cutoff!r}"
+        )
 
     leg_ids = [leg.id for leg in strategy.legs]
     if len(leg_ids) != len(set(leg_ids)):

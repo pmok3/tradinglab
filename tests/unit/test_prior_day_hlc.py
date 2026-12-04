@@ -131,35 +131,66 @@ class TestPriorDayHLC:
         assert finite.size > 0
         np.testing.assert_allclose(finite, finite[0])
 
-    def test_extended_hours_excluded(self):
-        """Pre/post market bars are excluded from prior day calculation."""
-        base = datetime(2024, 3, 4, 9, 30)
-        candles = []
-        for b in range(3):
-            candles.append(Candle(
-                date=base + timedelta(minutes=b * 5),
-                open=100, high=105, low=95, close=102,
+    def test_follows_supplied_extended_hours_grouped_by_trade_date(self):
+        """Prior Day H/L/C follows the chart's Extended Hours toggle: when
+        extended bars are present in the series, they contribute to their
+        canonical 21:00 ET trade_date's H/L/C; when RTH-only bars are
+        supplied, only RTH bars contribute."""
+        from tradinglab.core.timezones import get_et
+
+        et = get_et()
+        # Trade date 1 = Monday Dec 7 (Sun 21:00 extended + Mon 09:30..09:40 regular)
+        candles = [
+            Candle(
+                date=datetime(2026, 12, 6, 21, 0, tzinfo=et),
+                open=100, high=120, low=90, close=105,
+                volume=500, session="extended",
+            ),
+            Candle(
+                date=datetime(2026, 12, 7, 9, 30, tzinfo=et),
+                open=100, high=105, low=95, close=101,
                 volume=1000, session="regular",
-            ))
-        candles.append(Candle(
-            date=base + timedelta(hours=-3),
-            open=50, high=200, low=20, close=180,
-            volume=500, session="pre",
-        ))
-        day2 = base + timedelta(days=1)
-        for b in range(3):
-            candles.append(Candle(
-                date=day2 + timedelta(minutes=b * 5),
+            ),
+            Candle(
+                date=datetime(2026, 12, 7, 9, 35, tzinfo=et),
+                open=101, high=104, low=96, close=102,
+                volume=1000, session="regular",
+            ),
+            Candle(
+                date=datetime(2026, 12, 7, 16, 30, tzinfo=et),
+                open=102, high=104, low=101, close=103,
+                volume=500, session="extended",
+            ),
+            # Trade date 2 = Tuesday Dec 8 (Mon 21:00 extended + Tue 09:30..09:35 regular)
+            Candle(
+                date=datetime(2026, 12, 7, 21, 0, tzinfo=et),
                 open=110, high=115, low=108, close=112,
+                volume=300, session="extended",
+            ),
+            Candle(
+                date=datetime(2026, 12, 8, 9, 30, tzinfo=et),
+                open=112, high=116, low=111, close=114,
                 volume=1000, session="regular",
-            ))
-        candles.sort(key=lambda c: c.date)
+            ),
+            Candle(
+                date=datetime(2026, 12, 8, 9, 35, tzinfo=et),
+                open=114, high=117, low=113, close=115,
+                volume=1000, session="regular",
+            ),
+        ]
         ind = PriorDayHLC()
         result = ind.compute_arr(Bars.from_candles(candles))
-        pdh = result["prior_day_high"]
-        day2_pdh = pdh[np.isfinite(pdh)]
-        if day2_pdh.size > 0:
-            assert day2_pdh[0] == pytest.approx(105.0)
+        # Trade date 2 starts at index 4 (Mon 21:00 ET) and sees Trade date 1's H/L/C
+        assert result["prior_day_high"][4] == pytest.approx(120.0)
+        assert result["prior_day_low"][4] == pytest.approx(90.0)
+        assert result["prior_day_close"][4] == pytest.approx(103.0)
+        assert result["prior_day_high"][5] == pytest.approx(120.0)
+        # With RTH-only bars (Extended Hours OFF), only RTH H/L/C appear
+        rth_only = [c for c in candles if c.session == "regular"]
+        res_rth = ind.compute_arr(Bars.from_candles(rth_only))
+        assert res_rth["prior_day_high"][2] == pytest.approx(105.0)
+        assert res_rth["prior_day_low"][2] == pytest.approx(95.0)
+        assert res_rth["prior_day_close"][2] == pytest.approx(102.0)
 
     def test_compute_candle_api(self):
         """The candle-list API works the same as compute_arr."""

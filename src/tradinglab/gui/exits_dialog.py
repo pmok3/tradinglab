@@ -51,6 +51,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from ..exits import storage as _exits_storage
 from ..exits.model import (
+    EOD_KILL_CUTOFF_PAUSE,
+    EOD_KILL_CUTOFF_RTH,
     ExitLeg,
     ExitStrategy,
     ExitTrigger,
@@ -58,6 +60,12 @@ from ..exits.model import (
     TriggerKind,
     validate_strategy,
 )
+
+_EOD_CUTOFF_LABELS: dict[str, str] = {
+    EOD_KILL_CUTOFF_RTH: "16:00 RTH",
+    EOD_KILL_CUTOFF_PAUSE: "20:00 Pause",
+}
+_EOD_LABEL_TO_CUTOFF: dict[str, str] = {v: k for k, v in _EOD_CUTOFF_LABELS.items()}
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +88,7 @@ from .exits_dialog_widgets import (  # noqa: E402
     _LegFrame,
     _OCOGroupRow,
 )
+from .flow_layout import wrap_controls  # noqa: E402
 from .native_theme import apply_listbox_theme, current_theme  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -357,30 +366,51 @@ class ExitsDialog(BaseEditorDialog):
         editor_outer = ttk.Frame(outer)
         outer.add(editor_outer, weight=4)
 
-        # Header
+        # Header (row 0: Name; row 1: EOD kill-switch / cutoff / offset so
+        # narrow widths never clip the EOD controls — see CLAUDE.md §7.40).
         header = ttk.Frame(editor_outer)
         header.pack(fill="x", padx=4, pady=(0, 6))
         ttk.Label(header, text="Name:").grid(row=0, column=0, sticky="w")
         self._name_var = tk.StringVar()
         self._name_entry = ttk.Entry(header, textvariable=self._name_var, width=40)
-        self._name_entry.grid(row=0, column=1, sticky="ew", padx=(4, 12))
+        self._name_entry.grid(row=0, column=1, sticky="ew", padx=(4, 0))
         self._name_var.trace_add("write", lambda *_: self._on_name_changed())
+        header.columnconfigure(1, weight=1)
 
+        eod_row = ttk.Frame(header)
+        eod_row.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         self._eod_var = tk.BooleanVar(value=True)
         self._eod_chk = ttk.Checkbutton(
-            header, text="EOD kill-switch", variable=self._eod_var,
+            eod_row, text="EOD kill-switch", variable=self._eod_var,
             command=self._on_eod_changed,
         )
-        self._eod_chk.grid(row=0, column=2, sticky="w")
-        ttk.Label(header, text="offset min:").grid(row=0, column=3, sticky="w", padx=(8, 0))
+        self._eod_chk.pack(side="left")
+
+        cutoff_grp = ttk.Frame(eod_row)
+        cutoff_grp.pack(side="left", padx=(8, 0))
+        ttk.Label(cutoff_grp, text="cutoff:").pack(side="left", padx=(0, 2))
+        self._eod_cutoff_var = tk.StringVar(value=_EOD_CUTOFF_LABELS[EOD_KILL_CUTOFF_RTH])
+        self._eod_cutoff_cb = ttk.Combobox(
+            cutoff_grp,
+            textvariable=self._eod_cutoff_var,
+            values=tuple(_EOD_CUTOFF_LABELS.values()),
+            state="readonly",
+            width=12,
+        )
+        self._eod_cutoff_cb.pack(side="left")
+        self._eod_cutoff_cb.bind("<<ComboboxSelected>>", lambda _e: self._on_eod_changed())
+
+        offset_grp = ttk.Frame(eod_row)
+        offset_grp.pack(side="left", padx=(8, 0))
+        ttk.Label(offset_grp, text="offset min:").pack(side="left", padx=(0, 2))
         self._eod_offset_var = tk.IntVar(value=5)
         self._eod_offset_sp = ttk.Spinbox(
-            header, from_=0, to=120, increment=1, width=5,
+            offset_grp, from_=0, to=120, increment=1, width=5,
             textvariable=self._eod_offset_var,
             command=self._on_eod_changed,
         )
-        self._eod_offset_sp.grid(row=0, column=4, sticky="w", padx=(2, 0))
-        header.columnconfigure(1, weight=1)
+        self._eod_offset_sp.pack(side="left")
+        self._eod_flow = wrap_controls(eod_row, gap=8)
 
         # Body — scrollable legs + OCO area. Skeleton lives in
         # :func:`_modal_base.make_scrollable_form` (audit item #5).
@@ -603,6 +633,9 @@ class ExitsDialog(BaseEditorDialog):
         if self._draft is None:
             return
         self._draft.eod_kill_switch = bool(self._eod_var.get())
+        self._draft.eod_kill_cutoff = _EOD_LABEL_TO_CUTOFF.get(
+            self._eod_cutoff_var.get(), EOD_KILL_CUTOFF_RTH
+        )
         try:
             self._draft.eod_offset_min = int(self._eod_offset_var.get())
         except (tk.TclError, ValueError):
@@ -622,6 +655,7 @@ class ExitsDialog(BaseEditorDialog):
         if self._draft is None:
             self._name_var.set("")
             self._eod_var.set(True)
+            self._eod_cutoff_var.set(_EOD_CUTOFF_LABELS[EOD_KILL_CUTOFF_RTH])
             self._eod_offset_var.set(5)
             self._add_leg_btn.state(["disabled"])
             self._add_oco_btn.state(["disabled"])
@@ -630,6 +664,12 @@ class ExitsDialog(BaseEditorDialog):
         self._add_oco_btn.state(["!disabled"])
         self._name_var.set(self._draft.name)
         self._eod_var.set(self._draft.eod_kill_switch)
+        self._eod_cutoff_var.set(
+            _EOD_CUTOFF_LABELS.get(
+                self._draft.eod_kill_cutoff,
+                _EOD_CUTOFF_LABELS[EOD_KILL_CUTOFF_RTH],
+            )
+        )
         self._eod_offset_var.set(self._draft.eod_offset_min)
         for leg in self._draft.legs:
             frame = _LegFrame(self._legs_inner, leg=leg, dialog=self)

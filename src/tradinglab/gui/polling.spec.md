@@ -20,13 +20,15 @@ Also hosts the pure scheduler helpers (only caller is here).
 
 ### Module-level (pure scheduler helpers — unit-testable)
 
-- `_market_window_et(include_extended) -> (time, time)` — `(open,
-  close)` ET for a regular weekday. Extended = 04:00–20:00 ET,
-  regular = 09:30–16:00 ET.
+- `_market_window_et(include_extended) -> (time, time)` — regular
+  session `(09:30, 16:00)` ET or 23/5 extended window `(21:00, 20:00)` ET
+  (wrapping across midnight with the `20:00–21:00 ET` daily pause closed).
 - `_postpone_past_closed_market(target_epoch, include_extended=True)
-  -> float` — if `target_epoch` is outside NYSE hours, return next
-  market-open epoch. Returns input unchanged if `zoneinfo` / NY tz
-  unavailable.
+  -> float` — if `target_epoch` is outside the active window (RTH when
+  `include_extended=False`; 23/5 active hours excluding the `20:00–21:00`
+  pause, weekends, and U.S. market holidays when `include_extended=True`),
+  delegates to `core.session_calendar.next_market_open` to return the next
+  open epoch. Returns input unchanged if `zoneinfo` / NY tz unavailable.
 - `_next_daily_close_epoch(now_epoch, grace_s=300) -> float` —
   epoch for grace_s after next 16:00 ET weekday close.
 - `_compute_fetch_delay_ms(interval, last_bar_epoch, now_epoch,

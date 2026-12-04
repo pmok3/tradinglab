@@ -1,6 +1,6 @@
 # data/controller.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Own the app's in-memory candle cache plus the active primary/compare candle lists. This isolates cache staleness, LRU trimming, worker stash handling, pair filtering, and fetch-token bookkeeping from `ChartApp`.
@@ -18,7 +18,7 @@ Own the app's in-memory candle cache plus the active primary/compare candle list
 - `apply_pair_filter(primary_raw, compare_raw, *, interval, prepost, keep_window=None)` — delegate to `core.pairing.apply_pair_filter_and_align`; `keep_window=(lo_ts, hi_ts)` is forwarded verbatim to retain an old on-screen primary window the compare doesn't cover yet (see `core/pairing.spec.md`, audit `compare-toggle-drilldown-preserve`).
 
 ## Dependencies
-- Internal: `disk_cache`, `constants`, `core.pairing`, `models.Candle`.
+- Internal: `disk_cache`, `constants`, `core.pairing`, `core.session_calendar.is_trading_day`, `models.Candle`.
 - External: `collections.OrderedDict`, `time`.
 
 ## Design Decisions

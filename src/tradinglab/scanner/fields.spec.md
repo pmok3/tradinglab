@@ -1,6 +1,6 @@
 # scanner/fields.py — spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -26,10 +26,10 @@ OHLCV NumPy arrays. v1 set:
 | `volume`          | Volume             | Bar volume                                  |
 | `pct_change`      | % Change           | Percent change vs prior close               |
 | `gap_pct`         | Gap %              | Open vs prior-close gap, percent            |
-| `hod`             | High of Day        | Highest high so far today                   |
-| `lod`             | Low of Day         | Lowest low so far today                     |
-| `time_of_day`     | Time of Day (min)  | Minutes since midnight UTC                  |
-| `bars_since_open` | Bars Since Open    | Bars since first regular-session bar today  |
+| `hod`             | High of Day        | Highest high so far today (21:00 ET trade_date) |
+| `lod`             | Low of Day         | Lowest low so far today (21:00 ET trade_date) |
+| `time_of_day`     | Time of Day (min)  | Minutes since midnight ET (0–1439)          |
+| `bars_since_open` | Bars Since Open    | Bars since first regular-session bar today (09:30 ET) |
 | `ha_open`         | HA Open            | Heikin-Ashi open                            |
 | `ha_high`         | HA High            | Heikin-Ashi high                            |
 | `ha_low`          | HA Low             | Heikin-Ashi low                             |
@@ -92,21 +92,23 @@ relied upon by the colocated tests in `tests/scanner/`.
 ### Session-day cache
 
 `hod`, `lod`, `time_of_day`, and `bars_since_open` all need session-day
-derivations from `b.timestamps` / `b.session`. Computing
-`b.timestamps.astype("datetime64[D]")` fresh per call was O(N) per bar,
-making scanner evaluation O(N²) over a strategy_tester Run. The
-`_days_for(b)` helper caches one `datetime64[D]` array per `BarsNp` on
-the same `BarsKeyedCache` LRU pattern (max 64 entries, `id(bars)` +
-length key, identity-recycle guard) used by the HA / key-bar clusters.
+derivations from `b.timestamps` / `b.session`. Computing session dates
+fresh per call was O(N) per bar, making scanner evaluation O(N²) over a
+strategy_tester Run. The `_days_for(b)` helper caches one canonical
+21:00 ET `trade_date` (`datetime64[D]`) array per `BarsNp` via
+`indicators.sessions.trade_date_ints_np` on the same `BarsKeyedCache`
+LRU pattern (max 64 entries, `id(bars)` + length key, identity-recycle
+guard) used by the HA / key-bar clusters.
 
 `_session_day_arrays_for(b)` builds a second cached bundle in one O(N)
-pass:
+pass from `indicators.sessions._et_trade_days_and_tod_min(b)`:
 
-- prefix high-of-day, skipping non-finite highs,
-- prefix low-of-day, skipping non-finite lows,
-- UTC minutes since midnight,
-- bars since first `session == "regular"` bar of the same calendar day
-  (premarket bars before the first regular print remain `0.0`).
+- prefix high-of-day per 21:00 ET `trade_date`, skipping non-finite highs,
+- prefix low-of-day per 21:00 ET `trade_date`, skipping non-finite lows,
+- America/New_York minutes since midnight (`0–1439`, DST-safe),
+- bars since first `session == "regular"` (09:30 ET) bar of the same
+  `trade_date` (overnight/pre-open extended bars before the first
+  regular print remain `0.0`).
 
 The individual builtins read one scalar from that bundle, so repeated
 per-bar evaluation no longer builds boolean day masks or scans the

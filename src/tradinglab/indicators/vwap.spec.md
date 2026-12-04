@@ -1,6 +1,6 @@
 # indicators/vwap.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Session-anchored intraday Volume-Weighted Average Price. Cumulative
@@ -32,13 +32,15 @@ own session), so the line auto-hides.
 - External: `numpy`.
 
 ## Design Decisions
-- **Day boundary uses `session_groups_np(bars, regular_only=True)`**,
-  grouping admitted regular bars by the `Bars.timestamps` calendar day
-  (the data layer normalises US equities to exchange-local timestamps).
-- **Pre/post-market bars excluded** from both cumulative sums and
-  the rendered line, even when extended-hours rendering is enabled.
-  Differs from TradingView's "Session" VWAP.
+- **Follows the chart's Extended Hours toggle via `session_groups_np(bars, regular_only=False)`**,
+  grouping all non-gap bars by canonical 21:00 ET `trade_date`. When
+  Extended Hours is OFF only `"regular"` bars are in the series (so VWAP is
+  RTH-anchored); when ON, VWAP starts accumulating at 21:00 ET across the
+  full 23/5 trading day and resets at the next 21:00 ET rollover.
 - **Gap fillers (`is_gap=True`) skipped entirely.**
+- **Incremental `inc_init`/`inc_step`** uses the same `trade_date_ints_np`
+  rollover and skips only `"gap"` bars, staying bit-for-bit identical to
+  `compute_arr`.
 - **Daily-or-higher detection via median bar spacing ≥ 23h** across
   the first ~30 non-gap deltas.
 - **Pure compute, no anchored-session state** — sandbox replay feeds

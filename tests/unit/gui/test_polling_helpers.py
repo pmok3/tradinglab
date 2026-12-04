@@ -43,7 +43,7 @@ class TestMarketWindowET:
 
     def test_extended_hours(self):
         open_t, close_t = _polling._market_window_et(include_extended=True)
-        assert open_t == _dt.time(4, 0)
+        assert open_t == _dt.time(21, 0)
         assert close_t == _dt.time(20, 0)
 
 
@@ -98,6 +98,56 @@ class TestPostponePastClosedMarket:
         out = _polling._postpone_past_closed_market(t, include_extended=True)
         assert out == t
 
+    def test_extended_overnight_and_sunday_2100_pass_through(self):
+        """23/5 active overnight hours (Sun 21:05 ET and Tue 02:00 ET) pass through."""
+        sun_open = _epoch_at(2026, 12, 6, 21, 5)
+        assert _polling._postpone_past_closed_market(sun_open, include_extended=True) == sun_open
+        tue_night = _epoch_at(2026, 12, 8, 2, 0)
+        assert _polling._postpone_past_closed_market(tue_night, include_extended=True) == tue_night
+
+    def test_extended_daily_pause_postpones_to_2100(self):
+        """20:15 ET Mon (daily pause) with extended=True ⇒ Mon 21:00 ET."""
+        t = _epoch_at(2026, 12, 7, 20, 15)
+        out = _polling._postpone_past_closed_market(t, include_extended=True)
+        out_dt = _dt.datetime.fromtimestamp(out, tz=ET)
+        assert out_dt == _dt.datetime(2026, 12, 7, 21, 0, tzinfo=ET)
+
+    def test_extended_friday_close_postpones_to_sunday_2100(self):
+        """Fri 20:05 ET with extended=True ⇒ Sun 21:00 ET."""
+        t = _epoch_at(2026, 12, 11, 20, 5)
+        out = _polling._postpone_past_closed_market(t, include_extended=True)
+        out_dt = _dt.datetime.fromtimestamp(out, tz=ET)
+        assert out_dt == _dt.datetime(2026, 12, 13, 21, 0, tzinfo=ET)
+
+    def test_extended_sunday_before_monday_holiday_postpones_to_monday_2100(self, monkeypatch, tmp_path):
+        """Sun Jan 18 21:05 ET before MLK Day (Mon Jan 19) ⇒ Mon Jan 19 21:00 ET."""
+        from tradinglab.core import market_holidays as mh
+
+        monkeypatch.setenv("TRADINGLAB_DATA_DIR", str(tmp_path))
+        mh.set_holiday_calendar(mh.HolidayCalendar(
+            closed_dates=frozenset({_dt.date(2026, 1, 19)}),
+            fetched_at_utc="2026-01-15T00:00:00Z",
+            source="test",
+            years=(2026,),
+        ))
+        try:
+            t = _epoch_at(2026, 1, 18, 21, 5)
+            out = _polling._postpone_past_closed_market(t, include_extended=True)
+            out_dt = _dt.datetime.fromtimestamp(out, tz=ET)
+            assert out_dt == _dt.datetime(2026, 1, 19, 21, 0, tzinfo=ET)
+        finally:
+            mh.reset_holiday_calendar()
+
+    def test_app_intraday_session_open_23_5_rules(self):
+        """ChartApp._intraday_session_open follows 23/5 active hours."""
+        from tradinglab.app import ChartApp
+
+        assert ChartApp._intraday_session_open(_epoch_at(2026, 12, 6, 21, 5)) is True   # Sun 21:05
+        assert ChartApp._intraday_session_open(_epoch_at(2026, 12, 7, 2, 0)) is True    # Mon 02:00
+        assert ChartApp._intraday_session_open(_epoch_at(2026, 12, 7, 20, 30)) is False # Mon pause
+        assert ChartApp._intraday_session_open(_epoch_at(2026, 12, 11, 20, 30)) is False # Fri closed
+        assert ChartApp._intraday_session_open(_epoch_at(2026, 12, 12, 12, 0)) is False  # Sat closed
+
     def test_friday_aftermarket_postpones_to_monday(self):
         """Fri 21:00 ET ⇒ skip weekend ⇒ Mon open."""
         # 2025-05-16 is Friday.
@@ -148,6 +198,26 @@ class TestNextDailyCloseEpoch:
         out = _polling._next_daily_close_epoch(now, grace_s=300)
         out_dt = _dt.datetime.fromtimestamp(out, tz=ET)
         assert out_dt.date() == _dt.date(2025, 5, 19)  # Mon
+
+    def test_friday_evening_skips_monday_holiday(self, monkeypatch, tmp_path):
+        """Fri Jan 16 20:00 before MLK Mon Jan 19 ⇒ Tue Jan 20 16:05."""
+        from tradinglab.core import market_holidays as mh
+
+        monkeypatch.setenv("TRADINGLAB_DATA_DIR", str(tmp_path))
+        mh.set_holiday_calendar(mh.HolidayCalendar(
+            closed_dates=frozenset({_dt.date(2026, 1, 19)}),
+            fetched_at_utc="2026-01-15T00:00:00Z",
+            source="test",
+            years=(2026,),
+        ))
+        try:
+            now = _epoch_at(2026, 1, 16, 20, 0)
+            out = _polling._next_daily_close_epoch(now, grace_s=300)
+            out_dt = _dt.datetime.fromtimestamp(out, tz=ET)
+            assert out_dt.date() == _dt.date(2026, 1, 20)
+            assert out_dt.hour == 16 and out_dt.minute == 5
+        finally:
+            mh.reset_holiday_calendar()
 
     def test_saturday_skips_to_monday(self):
         now = _epoch_at(2025, 5, 17, 10, 0)  # Sat

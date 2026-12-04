@@ -467,6 +467,27 @@ def test_save_persists_and_refreshes_library(root: tk.Toplevel) -> None:
         dlg.destroy()
 
 
+def test_eod_kill_cutoff_combobox_round_trip(root: tk.Toplevel) -> None:
+    _clear_storage()
+    dlg = _make_dialog(root)
+    try:
+        s = ExitStrategy(
+            name="pause-cutoff",
+            legs=[ExitLeg(triggers=[ExitTrigger(kind=TriggerKind.MARKET)])],
+            eod_kill_cutoff="pause_2000",
+        )
+        dlg.load_strategy_into_editor(s)
+        assert dlg._eod_cutoff_var.get() == "20:00 Pause"
+        dlg._eod_cutoff_var.set("16:00 RTH")
+        dlg._on_eod_changed()
+        assert dlg.get_draft().eod_kill_cutoff == "rth_close"
+        dlg._eod_cutoff_var.set("20:00 Pause")
+        dlg._on_eod_changed()
+        assert dlg.get_draft().eod_kill_cutoff == "pause_2000"
+    finally:
+        dlg.destroy()
+
+
 def test_load_strategy_into_editor_clones(root: tk.Toplevel) -> None:
     _clear_storage()
     dlg = _make_dialog(root)

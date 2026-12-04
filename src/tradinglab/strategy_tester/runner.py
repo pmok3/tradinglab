@@ -54,6 +54,7 @@ from ..backtest.session import ENGINE_VERSION
 from ..constants import is_intraday
 from ..core.lru_dict import LRUDict
 from ..core.params_key import freeze_params
+from ..core.session_calendar import trade_date as _et_trade_date
 from ..core.timezones import utc_now_compact, utc_now_iso
 from ..entries.model import EntryStrategy
 from ..exits.model import ExitStrategy
@@ -153,14 +154,17 @@ def _strategy_plan_for(
     *,
     interval: str,
     warmup_override_days: int | None,
+    include_extended_hours: bool = False,
 ) -> _StrategyPlan:
     """Return cached dependency + warmup planning for a strategy pair."""
     override_key = None if warmup_override_days is None else int(warmup_override_days)
+    ext_key = bool(include_extended_hours)
     key = (
         _strategy_cache_part(entry_strategy),
         _strategy_cache_part(exit_strategy),
         str(interval or ""),
         override_key,
+        ext_key,
     )
     cached = _STRATEGY_PLAN_CACHE.get(key)
     if cached is not None:
@@ -175,11 +179,19 @@ def _strategy_plan_for(
         }
     else:
         warmup_by_symbol = required_warmup_bars_by_symbol(entry_strategy, exit_strategy)
-        warmup_calendar_days = bars_to_calendar_days(
-            warmup_by_symbol.get("", 0), interval,
-        )
+        def _to_days(bar_count: int) -> int:
+            if ext_key:
+                try:
+                    return bars_to_calendar_days(
+                        bar_count, interval, include_extended_hours=True,
+                    )
+                except TypeError:
+                    return bars_to_calendar_days(bar_count, interval)
+            return bars_to_calendar_days(bar_count, interval)
+
+        warmup_calendar_days = _to_days(warmup_by_symbol.get("", 0))
         dependency_warmup_days = {
-            sym: bars_to_calendar_days(warmup_by_symbol.get(sym, 0), interval)
+            sym: _to_days(warmup_by_symbol.get(sym, 0))
             for sym in dependency_symbols
         }
 
@@ -336,16 +348,36 @@ def fetch_candles_for_symbol(
 
 
 def _slice_to_date_range(
-    candles: Sequence[Candle], start: _dt.date, end: _dt.date
+    candles: Sequence[Candle],
+    start: _dt.date,
+    end: _dt.date,
+    *,
+    interval: str = "",
 ) -> list[Candle]:
-    """Inclusive slice on calendar date (UTC)."""
+    """Inclusive slice on canonical 21:00 ET ``trade_date`` (intraday) or calendar date (daily+).
+
+    Intraday bars use :func:`core.session_calendar.trade_date` so Sunday
+    21:00 ET bars belonging to Monday's trade_date are included when
+    ``start == Monday`` and evening bars past UTC midnight (e.g. Mon 19:55
+    EST = Tue 00:55 UTC) stay inside Monday. Daily/weekly/monthly bars (and
+    exact ``00:00:00 UTC`` day-resolution fixtures) preserve their calendar
+    date directly.
+    """
+    use_trade_date = is_intraday(interval) if interval else True
     out: list[Candle] = []
     for c in candles:
         dt = c.date
-        if dt.tzinfo is None:
-            cd = dt.date()
+        is_utc_midnight = (
+            dt.tzinfo == _dt.timezone.utc
+            and dt.hour == 0
+            and dt.minute == 0
+            and dt.second == 0
+            and dt.microsecond == 0
+        )
+        if not use_trade_date or is_utc_midnight:
+            cd = dt.date() if dt.tzinfo is None else dt.astimezone(_dt.timezone.utc).date()
         else:
-            cd = dt.astimezone(_dt.timezone.utc).date()
+            cd = _et_trade_date(dt)
         if start <= cd <= end:
             out.append(c)
     return out
@@ -400,7 +432,9 @@ def _prepare_fetched_candles(
     bypass the gate. ``interval=""`` is treated as intraday-style
     behaviour (legacy callers; the runner always supplies it).
     """
-    candles = _slice_to_date_range(raw, fetch_start_date, end_date)
+    candles = _slice_to_date_range(
+        raw, fetch_start_date, end_date, interval=interval,
+    )
     if not include_extended_hours and is_intraday(interval):
         candles = _filter_rth_only(candles)
     return candles
@@ -658,6 +692,7 @@ def _worker(
             cancel_token=cancel_token,
             warmup_until_ts=effective_warmup_ts,
             dependency_candles=deps,
+            include_extended_hours=cfg.include_extended_hours,
         )
         storage.save_session_result_for_symbol(run_dir, symbol, result)
         # Count round-trip trades (one PostTradeReview per open+close pair),
@@ -828,6 +863,7 @@ def run(
         exit_strategy,
         interval=cfg.interval,
         warmup_override_days=getattr(cfg, "warmup_override_days", None),
+        include_extended_hours=cfg.include_extended_hours,
     )
     dependency_symbols = strategy_plan.dependency_symbols
     warmup_calendar_days = strategy_plan.warmup_calendar_days

@@ -1,6 +1,6 @@
 # rendering.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -88,9 +88,13 @@ Collections without rebuilding formatters/locators.
   `vol_geometry`); `_sc_verts` is the numpy `(M,4,2)` array, `_sc_colors`
   a Python list (per the fastpath / suppression consumers).
 - `draw_session_shading(ax, candles, x_offset=0, start=0, end=None, pre_color, post_color, intraday=False) -> List`
-  Soft vertical bands behind contiguous extended-hours runs. Uses a
-  blended transform (data X, axes Y) so bands always span full axes height;
-  contiguous same-session runs collapse into one Rectangle.
+  Soft vertical bands behind contiguous extended-hours (`session == "extended"`)
+  runs. Although `Candle.session` is binary (`"regular"` / `"extended"`),
+  shading derives two tints from the bar's ET wall clock: `16:00–20:00 ET`
+  uses `post_color` and `21:00–09:30 ET` uses `pre_color` (so the tint flip at
+  21:00 ET visually separates consecutive trading days across the 20:00–21:00
+  pause). Uses a blended transform (data X, axes Y); contiguous same-tint runs
+  collapse into one Rectangle.
 - `setup_price_axes(ax)`, `setup_indicator_pane_axes(ax, *, min_label_px=28)`,
   `setup_volume_axes(ax)`, `style_axes(ax, theme)` — one-time axes setup
   (grid, `margins=0`, y-tick locator, theme colors). Y-tick labels on the
@@ -166,7 +170,7 @@ Collections without rebuilding formatters/locators.
 - Contiguous same-session runs in `draw_session_shading` collapse to one
   Rectangle.
 - `draw_session_shading(intraday=False)` never classifies `"gap"` as
-  `"pre"`/`"post"` (midnight-stamped gaps would falsely classify).
+  extended (midnight-stamped gaps would falsely classify).
 - Setup helpers are idempotent.
 
 ## Algorithm (`draw_session_shading`)
@@ -174,10 +178,10 @@ Collections without rebuilding formatters/locators.
 ```
 i = start
 while i < end:
-    sess = _shade_session(candles[i])      # respects intraday flag for gaps
-    if sess in {"pre","post"}:
+    tint = _shade_kind(candles[i])         # clock-derived pre/post tint on binary "extended"
+    if tint in {"pre","post"}:
         j = i
-        while j < end and _shade_session(candles[j]) == sess: j += 1
+        while j < end and _shade_kind(candles[j]) == tint: j += 1
         add Rectangle X=[i+off-0.5, (j-1)+off+0.5], Y=[0,1] axes-coords,
             face=pre/post_color, alpha=0.14, zorder=0
         i = j

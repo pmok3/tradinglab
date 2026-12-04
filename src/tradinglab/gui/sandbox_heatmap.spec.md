@@ -1,6 +1,6 @@
 # gui/sandbox_heatmap.py — Spec
 
-Last updated: 2026-09-15
+Last updated: 2026-12-04
 
 ## Purpose
 Responsive header/status/footer text reserves six pixels for ttk theme insets

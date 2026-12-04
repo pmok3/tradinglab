@@ -42,36 +42,24 @@ import datetime as _dt
 import time
 from typing import Any
 
-from ..core.session_calendar import classify_session
+from ..core.session_calendar import MARKET_STATES, market_state_now
 from ..core.timezones import to_et
-
-#: Market states a live map can be in. ``closed`` covers weekends,
-#: holidays, and the overnight gap.
-MARKET_STATES = ("pre", "regular", "post", "closed")
 
 
 def market_state_at(ts: float | None = None) -> str:
-    """Classify ``ts`` (epoch seconds, default now) into a market state.
+    """Classify ``ts`` (epoch seconds, default now) into a 23/5 market state.
 
-    Holidays are **not** enforced — the app has no exchange calendar, and
-    inventing one here would be a second source of truth against the data
-    layer. A holiday therefore reads as its weekday state with no bars
-    behind it, which the staleness treatment already surfaces honestly.
+    Returns ``"regular"``, ``"extended"``, or ``"closed"`` via
+    :func:`core.session_calendar.market_state_now` (respecting the 20:00–21:00
+    ET daily pause, Sunday 21:00 open, weekends, and cached market holidays).
+    Bad/non-finite timestamps degrade safely to ``"closed"``.
     """
     epoch = time.time() if ts is None else float(ts)
     try:
         et = to_et(int(epoch))
     except (ValueError, OverflowError, OSError, TypeError):
         return "closed"
-    if et.weekday() >= 5:
-        return "closed"
-    label = classify_session(et.hour, et.minute)
-    if label == "pre":
-        # ``classify_session`` folds overnight into "pre"; a live map
-        # needs them distinguished, because 08:00 has tradeable prints
-        # and 02:00 does not.
-        return "pre" if _dt.time(4, 0) <= et.time() < _dt.time(9, 30) else "closed"
-    return label
+    return market_state_now(now=et)
 
 
 class SandboxHeatmapContext:

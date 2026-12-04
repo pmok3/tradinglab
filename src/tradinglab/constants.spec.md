@@ -34,8 +34,8 @@ Holds palette (light/dark theme dicts), the candlestick bull/bear colors, the in
 - `compute_main_paned_sashes(main_w: int, *, notebook_min_px: int = 280, chart_min_px: int = 200, notebook_width_px: int | None = None) -> list[int]` — pure helper returning `[chart_w]` for the 2-pane `[chart | notebook]` `_main_paned` layout. Notebook width is `max(notebook_min_px, main_w - int(main_w * CHART_PANE_STARTUP_RATIO))` (computed via subtraction to dodge float-precision artefacts). The chart pane has a `chart_min_px` floor so absurdly narrow windows degrade gracefully (chart stays usable; notebook gives up width first). **`notebook_width_px`** (audit `watchlist-width-setting`): a positive int OVERRIDES the golden-ratio notebook width with that absolute pixel width — the user's saved watchlist width (`settings["layout.notebook_width_px"]`, captured on File → Save Configuration from the dragged divider). `None` / non-positive / non-int falls back to the ratio; the override is still subject to the `notebook_min_px` + `chart_min_px` floors. Consumed by `app._build_ui` (startup, passing the saved setting) and by `app._apply_notebook_width_setting` (Load Configuration).
 - `INTRADAY_INTERVALS: frozenset` = `{"1m","2m","5m","15m","30m","1h"}`.
 - `is_intraday(interval: str) -> bool` — membership test in `INTRADAY_INTERVALS`. Called throughout (app.py, data/normalize.py, streaming/synthetic.py, core/pairing.py, rendering.py indirectly via `draw_session_shading`).
-- `classify_session(hour: int, minute: int) -> str` — **defined in `core.session_calendar`, re-exported here** (single owner of US-equity session boundaries). Returns `"pre"`, `"regular"`, or `"post"` based on US Eastern wall clock: regular is `[09:30, 16:00)`, post is `[16:00, 20:00)`, everything else is `pre`. Called from `data/normalize.candles_from_dataframe`, `data/synthetic_source._gen_intraday`, `streaming/synthetic.SyntheticStreamSource._make_bar`, `rendering.draw_session_shading`.
-- `classify_session_arr(hours, minutes) -> list[str]` — **defined in `core.session_calendar`, re-exported here** — vectorized `classify_session` over numpy hour/minute arrays, **bit-for-bit identical** to the scalar version element-by-element. Returns a `list[str]` reusing THREE shared label objects (integer category codes → tuple index), so it does not allocate one `str` per bar. Lazily imports numpy (called once per fetch, not per bar). Used by `data/normalize.candles_from_dataframe` to avoid a per-bar Python call on large intraday fetches. Both classifiers read the same module-level boundary constants in `core.session_calendar`, so there is no "keep the thresholds in lockstep" hazard.
+- `classify_session(hour: int, minute: int) -> str` — **defined in `core.session_calendar`, re-exported here** (single owner of US-equity session boundaries). Returns binary `"regular"` (`[09:30, 16:00)` ET) or `"extended"` (all other times). Called from `data/normalize.candles_from_dataframe`, `data/synthetic_source._gen_intraday`, `streaming/synthetic.SyntheticStreamSource._make_bar`, `rendering.draw_session_shading`.
+- `classify_session_arr(hours, minutes) -> list[str]` — **defined in `core.session_calendar`, re-exported here** — vectorized `classify_session` over numpy hour/minute arrays, **bit-for-bit identical** to the scalar version element-by-element. Returns a `list[str]` reusing TWO shared label objects (`"extended"`, `"regular"`), so it does not allocate one `str` per bar. Lazily imports numpy (called once per fetch, not per bar). Used by `data/normalize.candles_from_dataframe` to avoid a per-bar Python call on large intraday fetches. Both classifiers read the same module-level boundary constants in `core.session_calendar`, so there is no "keep the thresholds in lockstep" hazard.
 - `interval_minutes(interval: str) -> int` — converts `"5m"`/`"1h"` to minutes; **raises `ValueError`** on daily+ (callers reaching this on a daily interval are buggy). Used by `data/synthetic_source`, `streaming/synthetic`, `app._schedule_next_bar_fetch`, `app._cache_is_stale`.
 - `floor_to_interval(when: datetime, step_min: int) -> datetime` — zeros seconds/microseconds and floors `hour*60+minute` to a multiple of `step_min`. Used to line timestamps up with exchange bar boundaries in synthetic data and streaming rollover.
 
@@ -53,17 +53,16 @@ Holds palette (light/dark theme dicts), the candlestick bull/bear colors, the in
   tell morning vs. evening at a glance.
 - `interval_minutes` **raises** on daily+ (silent 1440 would mask buggy
   callers).
-- `classify_session` treats overnight as `"pre"` (rare bars, visually
-  indistinguishable from pre-market).
+- `classify_session` uses binary `"regular"` / `"extended"` tags; chart shading derives pre-open (`21:00–09:30`) vs. post-close (`16:00–20:00`) tints from bar timestamps.
 - `INTERVAL_PERIODS` picks periods maximizing history within yfinance limits
   (`"1h"→"730d"`, `"1m"→"7d"`).
 
 ## Invariants
 - `is_intraday(i)` ↔ `i in INTRADAY_INTERVALS`.
-- `classify_session(9,30) == "regular"`; `(9,29) == "pre"`; `(16,0) == "post"`;
-  `(20,0) == "pre"`.
+- `classify_session(9,30) == "regular"`; `(9,29) == "extended"`; `(16,0) == "extended"`;
+  `(20,0) == "extended"`; `(21,0) == "extended"`.
 - `classify_session_arr(hours, minutes)[i] == classify_session(hours[i], minutes[i])`
-  for every `i` (bit-for-bit), and returns at most 3 distinct string objects
+  for every `i` (bit-for-bit), and returns at most 2 distinct string objects
   (shared labels, no per-bar allocation).
 - `interval_minutes("5m") == 5`; `("1h") == 60`; `("1d")` raises `ValueError`.
 - Every key in `LIGHT_THEME` is also in `DARK_THEME` and vice versa.

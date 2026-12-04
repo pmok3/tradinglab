@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ..constants import classify_session, floor_to_interval
-from ..core.session_calendar import POST_CLOSE_MIN, PRE_OPEN_MIN
+from ..core.session_calendar import is_daily_pause, trade_date
 from ..core.timezones import ET
 from ..models import Candle
 
@@ -145,7 +145,7 @@ class MinuteBarBuilder:
             # A separate timestamp delta can complete this initial image.
             self._initial_cumulative = cumulative
             return []
-        if at.weekday() >= 5 or not PRE_OPEN_MIN <= at.hour * 60 + at.minute < POST_CLOSE_MIN:
+        if is_daily_pause(at.hour, at.minute) or trade_date(at).weekday() >= 5:
             return []
         if price is None:
             self._trade_at = at
@@ -155,7 +155,11 @@ class MinuteBarBuilder:
         start = floor_to_interval(at, 1)
         old = self._bar
         rollover = old is None or start > old.start
-        reset = old is None or start.date() != old.start.date() or start - old.start > timedelta(minutes=1)
+        reset = (
+            old is None
+            or trade_date(start) != trade_date(old.start)
+            or start - old.start > timedelta(minutes=1)
+        )
         delta = 0
         if reset:
             self._cumulative = None

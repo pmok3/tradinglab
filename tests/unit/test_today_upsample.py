@@ -83,20 +83,20 @@ def test_synthesize_aggregates_today_bars():
 
 def test_synthesize_filters_to_regular_session_by_default():
     today = dt.date(2024, 6, 10)
-    # 5 pre-market bars (should be excluded) + 10 regular bars
-    pre = _intraday_day(today, n_bars=5, session="pre",
+    # 5 extended-hours bars (should be excluded) + 10 regular bars
+    ext = _intraday_day(today, n_bars=5, session="extended",
                         start_hour=7, start_minute=0,
                         open_price=50.0, start_vol=999)
     regular = _intraday_day(today, n_bars=10, session="regular",
                             open_price=100.0, start_vol=1000)
-    synth = synthesize_today_daily_candle(pre + regular, today_et=today)
+    synth = synthesize_today_daily_candle(ext + regular, today_et=today)
     assert synth is not None
     # Should match the regular-only synthesis
     expected = synthesize_today_daily_candle(regular, today_et=today)
     assert synth.open == expected.open
     assert synth.close == expected.close
     assert synth.volume == expected.volume
-    # The pre-market 999 volume bars MUST NOT be in the sum
+    # The extended-hours 999 volume bars MUST NOT be in the sum
     assert synth.volume == sum(b.volume for b in regular)
 
 
@@ -112,21 +112,64 @@ def test_synthesize_mixed_days_only_picks_today():
     assert synth.volume == sum(b.volume for b in bars if b.date.date() == today)
 
 
-def test_synthesize_accepts_extended_sessions_when_requested():
-    today = dt.date(2024, 6, 10)
-    pre = _intraday_day(today, n_bars=5, session="pre",
-                        start_hour=7, start_minute=0,
-                        open_price=50.0, start_vol=999)
-    regular = _intraday_day(today, n_bars=10, session="regular",
-                            open_price=100.0, start_vol=1000)
-    synth = synthesize_today_daily_candle(
-        pre + regular, today_et=today,
-        sessions=frozenset({"pre", "regular"}),
-    )
+def test_synthesize_returns_none_during_sunday_overnight_before_rth():
+    """Sunday 21:00+ ET bars belong to Monday's trade_date, but daily
+    synthesis stays strictly RTH OHLCV — returns None before 09:30 ET."""
+    from tradinglab.core.timezones import get_et
+    et = get_et()
+    sunday_2100 = dt.datetime(2026, 12, 6, 21, 0, tzinfo=et)
+    monday = dt.date(2026, 12, 7)
+    overnight = [
+        Candle(
+            date=sunday_2100 + dt.timedelta(minutes=5 * i),
+            open=100.0, high=102.0, low=99.0, close=101.0,
+            volume=500, session="extended",
+        )
+        for i in range(6)
+    ]
+    assert synthesize_today_daily_candle(overnight, today_et=monday) is None
+
+
+def test_synthesize_ignores_prior_evening_extended_and_sums_rth_only():
+    """On Monday RTH, Sunday 21:00 ET bars share Monday's trade_date but
+    must be excluded because daily synthesis is strictly RTH OHLCV."""
+    from tradinglab.core.timezones import get_et
+    et = get_et()
+    monday = dt.date(2026, 12, 7)
+    sunday_ext = [
+        Candle(
+            date=dt.datetime(2026, 12, 6, 21, 5, tzinfo=et),
+            open=90.0, high=150.0, low=80.0, close=95.0,
+            volume=999_999, session="extended",
+        )
+    ]
+    monday_rth = [
+        Candle(
+            date=dt.datetime(2026, 12, 7, 9, 30, tzinfo=et),
+            open=100.0, high=102.0, low=99.5, close=101.0,
+            volume=1000, session="regular",
+        ),
+        Candle(
+            date=dt.datetime(2026, 12, 7, 9, 35, tzinfo=et),
+            open=101.0, high=103.0, low=100.5, close=102.5,
+            volume=2000, session="regular",
+        ),
+    ]
+    synth = synthesize_today_daily_candle(sunday_ext + monday_rth, today_et=monday)
     assert synth is not None
-    assert synth.volume == sum(
-        b.volume for b in pre + regular
-    )
+    assert synth.open == pytest.approx(100.0)
+    assert synth.high == pytest.approx(103.0)
+    assert synth.low == pytest.approx(99.5)
+    assert synth.close == pytest.approx(102.5)
+    assert synth.volume == 3000
+
+
+def test_today_et_uses_2100_trade_date_roll():
+    from tradinglab.core.timezones import get_et
+    from tradinglab.data.today_upsample import _today_et
+    et = get_et()
+    assert _today_et(dt.datetime(2026, 12, 6, 21, 30, tzinfo=et)) == dt.date(2026, 12, 7)
+    assert _today_et(dt.datetime(2026, 12, 6, 20, 30, tzinfo=et)) == dt.date(2026, 12, 6)
 
 
 # ----------------------------------------------------------------------

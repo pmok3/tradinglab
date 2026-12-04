@@ -11,6 +11,7 @@ from typing import Any
 from .. import disk_cache
 from ..constants import interval_minutes, is_intraday
 from ..core.pairing import apply_pair_filter_and_align
+from ..core.session_calendar import is_trading_day
 from ..models import Candle
 
 CacheKey = tuple[str, str, str]
@@ -31,18 +32,18 @@ def _as_date(value: Any) -> date | None:
 
 
 def _business_days_strictly_between(d0: date, d1: date) -> list[str]:
-    """Weekday (Mon-Fri) dates strictly between ``d0`` and ``d1``, ISO strings.
+    """Trading-day (Mon–Fri, non-holiday) dates strictly between ``d0`` and ``d1``.
 
-    A normal consecutive series yields none (``Fri -> Mon`` spans only the
-    weekend); a hole where a weekday is missing (e.g. a dropped NaN-OHLC
-    poison bar) yields that weekday's date.
+    A normal consecutive series yields none (``Fri -> Mon`` or across a known
+    market holiday); a hole where an open trading day is missing (e.g. a
+    dropped NaN-OHLC poison bar) yields that date.
     """
     out: list[str] = []
     if d1 <= d0:
         return out
     cur = d0 + timedelta(days=1)
     while cur < d1:
-        if cur.weekday() < 5:  # Mon-Fri
+        if is_trading_day(cur):
             out.append(cur.isoformat())
         cur += timedelta(days=1)
     return out

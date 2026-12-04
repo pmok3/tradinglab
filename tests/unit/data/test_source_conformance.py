@@ -46,10 +46,10 @@ from tradinglab.data import (
 )
 from tradinglab.models import Candle
 
-# A fetched series may only carry real trading-session tags. ``"gap"`` is a
-# compare-mode alignment placeholder (NaN OHLC) — it must never originate
+# A fetched series may only carry real binary trading-session tags. ``"gap"`` is
+# a compare-mode alignment placeholder (NaN OHLC) — it must never originate
 # from a data source.
-_VALID_SESSIONS = {"pre", "regular", "post"}
+_VALID_SESSIONS = {"regular", "extended"}
 
 
 def assert_candles_conform(candles, *, interval: str, require_et: bool) -> None:
@@ -111,20 +111,34 @@ def assert_candles_conform(candles, *, interval: str, require_et: bool) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Representative intraday payload — one bar in each session on an EST day.
-# 2024-03-07 is before the DST switch (EST, UTC-5), so:
-#   13:00Z -> 08:00 ET (pre) | 14:30Z -> 09:30 ET (regular) | 22:30Z -> 17:30 ET (post)
+# Representative intraday payload — overnight (21:00 ET prior evening),
+# pre-open, regular, and post-close bars on EST days.
+# 2024-03-06 21:00 EST = 2024-03-07T02:00:00Z (extended)
+# 2024-03-07 08:00 EST = 2024-03-07T13:00:00Z (extended)
+# 2024-03-07 09:30 EST = 2024-03-07T14:30:00Z (regular)
+# 2024-03-07 17:30 EST = 2024-03-07T22:30:00Z (extended)
 # ---------------------------------------------------------------------------
 
-_EST_MS = (1_709_816_400_000, 1_709_821_800_000, 1_709_850_600_000)
-_EST_ISO = ("2024-03-07T13:00:00Z", "2024-03-07T14:30:00Z", "2024-03-07T22:30:00Z")
+_EST_MS = (
+    1_709_776_800_000,
+    1_709_816_400_000,
+    1_709_821_800_000,
+    1_709_850_600_000,
+)
+_EST_ISO = (
+    "2024-03-07T02:00:00Z",
+    "2024-03-07T13:00:00Z",
+    "2024-03-07T14:30:00Z",
+    "2024-03-07T22:30:00Z",
+)
 # (open, high, low, close, volume) per bar.
 _OHLCV = (
+    (174.50, 175.10, 174.40, 175.00, 12_345),
     (175.00, 175.50, 174.80, 175.20, 1_234_567),
     (175.20, 175.90, 175.10, 175.60, 2_222_333),
     (175.60, 176.00, 175.40, 175.70, 333_111),
 )
-_EXPECTED_SESSIONS = ["pre", "regular", "post"]
+_EXPECTED_SESSIONS = ["extended", "extended", "regular", "extended"]
 
 
 def _schwab_bars() -> list[Candle]:
@@ -193,11 +207,11 @@ def test_vendor_source_conforms(label):
     """Each user-facing vendor mapper produces an ET-localized, conforming
     series from an identical set of UTC instants."""
     candles = _VENDOR_CASES[label]()
-    assert len(candles) == 3, f"{label}: expected 3 bars, got {len(candles)}"
+    assert len(candles) == 4, f"{label}: expected 4 bars, got {len(candles)}"
     assert_candles_conform(candles, interval="5m", require_et=True)
-    # Correct ET localization is the ONLY way these three UTC instants tag as
-    # pre / regular / post — a UTC-left series mis-classifies them. This is an
-    # independent check of the +5h-shift bug on top of the offset assertion.
+    # Correct ET localization is the ONLY way these four UTC instants tag as
+    # extended / extended / regular / extended — a UTC-left series shifts
+    # 13:00Z into regular (13:00). This is an independent check of the +5h bug.
     assert [c.session for c in candles] == _EXPECTED_SESSIONS, (
         f"{label}: session tags {[c.session for c in candles]} != "
         f"{_EXPECTED_SESSIONS} — ET wall-clock mis-read"

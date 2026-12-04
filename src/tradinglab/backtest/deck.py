@@ -19,12 +19,15 @@ without consuming the whole iterable.
 
 from __future__ import annotations
 
+import datetime as _dt
 import random
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date as _date
 from typing import Any
+
+from ..core.session_calendar import trade_date as _et_trade_date
 
 
 @dataclass(frozen=True)
@@ -35,12 +38,22 @@ class DeckEntry:
 
 
 def _candle_session_date(candle: Any) -> _date:
-    """Extract the calendar session-date from a Candle, in UTC.
+    """Extract the canonical 21:00 ET ``trade_date`` from an intraday Candle.
 
-    Intraday candles carry a tz-aware datetime; daily candles are
-    typically tz-naive midnight. Both reduce to a ``date`` cleanly.
+    Daily candles stamped at exact ``00:00:00 UTC`` (or plain ``date``
+    objects) preserve their calendar date without a UTC→ET shift.
     """
     d = candle.date
+    if isinstance(d, _dt.datetime):
+        if (
+            d.tzinfo == _dt.timezone.utc
+            and d.hour == 0
+            and d.minute == 0
+            and d.second == 0
+            and d.microsecond == 0
+        ):
+            return d.date()
+        return _et_trade_date(d)
     if hasattr(d, "date"):
         return d.date()
     return d  # already a date

@@ -1,6 +1,6 @@
 # `data/today_upsample.py` — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -38,7 +38,7 @@ yesterday" mid-day. Audit tag `daily-today-upsample`.
 
 ## Dependencies
 
-- Internal: `..models.Candle`, `..core.timezones.get_et`.
+- Internal: `..models.Candle`, `..core.session_calendar.trade_date`, `..core.timezones.get_et`.
 - External: stdlib `datetime`; `zoneinfo` is reached only through the shared timezone helper, with a fixed -5h UTC fallback when tzdata is missing.
 
 ## Design decisions
@@ -49,16 +49,18 @@ Always pick the finest cached intraday interval. The user's preferred
 intraday view is the one they polled most recently; falling back to a
 coarser interval is acceptable when the finer one isn't warm.
 
-### ET date assignment
+### ET `trade_date` assignment
 
-Tz-aware intraday timestamps convert to `America/New_York` via the shared `core.timezones.get_et()` helper. Tz-naive timestamps are treated as already-in-ET (matches `models.spec.md`). The fallback path on missing tzdata is a fixed `-5h` UTC offset; off-by-one for ~10% of the year (EDT vs EST) but only matters across midnight ET which RTH never straddles.
+Timestamps map to their canonical Exchange/SIP `trade_date` via
+`core.session_calendar.trade_date` (21:00 ET rollover). Sunday 21:00+ ET
+bars carry Monday's `trade_date`, and `_today_et()` also rolls at 21:00 ET.
 
-### Regular session by default
+### Strictly RTH OHLCV
 
-The default `sessions=frozenset({"regular"})` matches discretionary-
-trader expectation: a daily candle aggregates regular-hours OHLCV, not
-extended hours. Callers wanting extended-hours synthesis can pass an
-explicit `sessions={"pre", "regular", "post"}`.
+The default `sessions=frozenset({"regular"})` matches U.S. equity daily-bar
+semantics: no synthetic daily bar is emitted before 09:30 ET (including
+during Sunday 21:00+ overnight or pre-open extended hours), and O/H/L/C/V
+come strictly from `session == "regular"` bars of the current `trade_date`.
 
 ### Append vs overwrite
 

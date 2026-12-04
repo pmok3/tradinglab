@@ -106,10 +106,22 @@ def _format_next_earn(bundle: object, *, now_ms: int) -> tuple[str, int]:
     return f"T-{trading}", trading
 
 
-def _watchlist_candle_day(candle: object) -> object | None:
-    """Return the candle's session date, or ``None`` if unavailable."""
+def _watchlist_candle_day(candle: object, *, intraday: bool = True) -> object | None:
+    """Return the candle's session date, or ``None`` if unavailable.
+
+    Intraday bars use the canonical ET ``trade_date`` (21:00 ET roll);
+    daily bars preserve their calendar date directly (avoiding shifting a
+    ``00:00 UTC`` daily bar backward into the prior evening ET).
+    """
     try:
-        return candle.date.date()
+        dt = getattr(candle, "date", None)
+        if dt is None:
+            return None
+        if not intraday:
+            return dt.date()
+        from ..core.session_calendar import trade_date
+
+        return trade_date(dt)
     except Exception:  # noqa: BLE001
         return None
 
@@ -129,7 +141,7 @@ def _watchlist_daily_tail(
         close = getattr(candle, "close", None)
         if not isinstance(close, (int, float)):
             continue
-        tail.append((_watchlist_candle_day(candle), float(close)))
+        tail.append((_watchlist_candle_day(candle, intraday=False), float(close)))
     return tail
 
 
@@ -2139,10 +2151,14 @@ class WatchlistTabMixin:
         unavailable (rare; bundled in Python 3.9+), it conservatively
         returns ``True`` so the user sees live-cadence polling rather
         than a silent off-hours slowdown.
-        """
-        from ..core.session_calendar import is_rth_now
 
-        return is_rth_now()
+        Under 23/5, watchlist polling runs at one uniform cadence across
+        all active market hours (Sun 21:00 – Fri 20:00 ET, excluding the
+        20:00–21:00 pause, weekends, and holidays).
+        """
+        from ..core.session_calendar import is_market_open_now
+
+        return is_market_open_now(include_extended=True)
 
     def _watchlist_poll_effective_delay_ms(self) -> int | None:
         """Resolve the next poll-tick delay in milliseconds.

@@ -17,10 +17,10 @@ class Candle:
     low: float
     close: float
     volume: int
-    # Session the bar belongs to: "pre", "regular", "post", or "gap".
+    # Session the bar belongs to: "regular", "extended", or "gap".
     # "gap" is a placeholder used in compare mode when one ticker has no
     # data for a timestamp that the other ticker does — see
-    # ``ChartApp._align_pair``. Rendering, hover, tables, and autoscale
+    # ``core.pairing.align_pair``. Rendering, hover, tables, and autoscale
     # all short-circuit on gap candles.
     session: str = "regular"
 
@@ -31,13 +31,13 @@ class Candle:
 
     @property
     def is_extended(self) -> bool:
-        """True for bars outside regular trading hours (pre- or post-market).
+        """True for bars outside regular trading hours (binary ``"extended"``).
 
-        Explicitly excludes ``gap`` so the extended-hours coordination in
-        ``_apply_pair_filter`` isn't fooled into treating placeholders as
-        real pre/post bars.
+        Explicitly excludes ``"gap"`` (and retired legacy ``"pre"``/``"post"``
+        tags — clean break for 23/5) so ``core.pairing.apply_pair_filter``
+        only treats real extended bars as extended.
         """
-        return self.session in ("pre", "post")
+        return self.session == "extended"
 
     @property
     def is_gap(self) -> bool:

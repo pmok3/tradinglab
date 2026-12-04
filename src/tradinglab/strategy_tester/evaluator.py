@@ -80,6 +80,9 @@ from ..core.session_calendar import (
     RTH_OPEN_SEC as _RTH_OPEN_SEC,
 )
 from ..core.session_calendar import (
+    compute_et_bar_arrays as _compute_et_bar_arrays,
+)
+from ..core.session_calendar import (
     is_regular_session as _is_regular_session,
 )
 from ..core.side import Side
@@ -115,7 +118,7 @@ from ..exits.dispatch import (
 from ..exits.dispatch import (
     check_trigger_decision as _check_exit_decision,
 )
-from ..exits.model import ExitStrategy
+from ..exits.model import EOD_KILL_CUTOFF_PAUSE, ExitStrategy
 from ..exits.model import TriggerKind as ExitTriggerKind
 from ..exits.spec import (
     Bar as _SpecBar,
@@ -360,6 +363,20 @@ def _compute_et_arrays(
     return et_date_ints, rth_mask, et_offsets
 
 
+def _find_last_bar_matching(
+    idx_inclusive: int,
+    mask: np.ndarray,
+) -> int:
+    """Return the highest index ``<= idx_inclusive`` where ``mask`` is True, or ``-1``."""
+    if idx_inclusive < 0:
+        return -1
+    sl = mask[: idx_inclusive + 1]
+    hits = np.flatnonzero(sl)
+    if hits.size == 0:
+        return -1
+    return int(hits[-1])
+
+
 def _find_last_rth_bar_at_or_before(
     bars,
     idx_inclusive: int,
@@ -384,11 +401,7 @@ def _find_last_rth_bar_at_or_before(
     if idx_inclusive < 0:
         return -1
     if rth_mask is not None:
-        sl = rth_mask[: idx_inclusive + 1]
-        hits = np.flatnonzero(sl)
-        if hits.size == 0:
-            return -1
-        return int(hits[-1])
+        return _find_last_bar_matching(idx_inclusive, rth_mask)
     for j in range(idx_inclusive, -1, -1):
         ts = int(bars.ts[j])
         et_dt = _bar_ts_to_et(ts)
@@ -1360,6 +1373,7 @@ def evaluate_symbol(
     cancel_token: Any | None = None,
     warmup_until_ts: int | None = None,
     dependency_candles: Mapping[str, Sequence[Candle]] | None = None,
+    include_extended_hours: bool = False,
 ) -> SessionResult:
     """Run one symbol's mechanical-test session and return the SessionResult.
 
@@ -1466,11 +1480,19 @@ def evaluate_symbol(
 
     n = len(bars)
     in_warmup_mode = warmup_until_ts is not None
-    # Vectorized once-per-symbol ET conversion. Replaces 25k+ slow
-    # ``datetime.fromtimestamp(ts, _ET)`` calls per symbol with a single
-    # numpy pass (~250-500 zoneinfo lookups per year, broadcast to N
-    # bars via np.searchsorted on UTC-day groups).
-    et_date_ints, rth_mask, _et_offsets = _compute_et_arrays(bars.ts)
+    # Vectorized once-per-symbol ET conversion via the canonical 23/5 calendar.
+    # ``trade_date_ints`` rolls at 21:00 ET (identical to ET calendar date on
+    # RTH-only streams, contiguous across Sun 21:00 -> Mon 19:59 ET on 23/5).
+    et_arr = _compute_et_bar_arrays(bars.ts)
+    trade_date_ints = et_arr.trade_date_ints
+    rth_mask = et_arr.rth_mask
+    active_23_5_mask = et_arr.active_23_5_mask
+    market_open_mask = active_23_5_mask if include_extended_hours else rth_mask
+    eod_kill_mask = (
+        active_23_5_mask
+        if getattr(exit_strategy, "eod_kill_cutoff", "rth_close") == EOD_KILL_CUTOFF_PAUSE
+        else rth_mask
+    )
     # Decide once whether the strategy needs a real ET datetime per bar
     # (arm_window gate). require_market_open / EOD-kill-rollover are
     # served by the precomputed int/bool arrays directly.
@@ -1502,38 +1524,28 @@ def evaluate_symbol(
         # `is_active` check just makes that contract loud.
         is_active = (not in_warmup_mode) or ts >= int(warmup_until_ts)
         # Per-bar ET facts from the precomputed numpy arrays. ``et_date``
-        # is days-since-1970-01-01 in ET (int — compared by equality for
-        # the session-day-roll). ``is_rth`` is the Mon-Fri 09:30-16:00
-        # membership. ``et_now`` (real datetime) is only built when the
-        # strategy has an arm_window gate that needs HH:MM comparison.
-        et_date = int(et_date_ints[i])
-        is_rth = bool(rth_mask[i])
+        # is days-since-1970-01-01 of canonical 21:00 ET ``trade_date``.
+        # ``is_market_open`` follows ``include_extended_hours`` (RTH vs
+        # active 23/5 excluding 20:00-21:00 pause and weekends).
+        et_date = int(trade_date_ints[i])
+        is_market_open = bool(market_open_mask[i])
         et_now = _bar_ts_to_et(ts) if _needs_et_now_for_arm else None
 
-        # Per-ET-trading-day counter reset. Mirrors the live
+        # Per-ET-trade_date counter reset. Mirrors the live
         # ``EntryEvaluator._roll_session_counters_if_needed`` semantics.
-        # ``max_fires_per_session_per_symbol`` means "per trading day",
-        # not "per backtest"; without this reset, the default cap of 1
-        # caps the entire run at 1 entry per symbol (the smoking-gun
-        # "AAPL/NVDA/SPY each have 1 trade" bug).
         if ctx.current_session_et_date != et_date:
-            # Per-ET-day ``eod_kill_switch`` flatten. Mirrors the live
-            # "market-on-close at 15:55 ET" behaviour: when the ET date
-            # rolls and a position is still open from the prior day,
-            # synthesise an exit fill at the **prior** bar's close
-            # (= EOD of prior trading day). Without this, a 3/8 EMA
-            # cross strategy in a trending market would never get a
-            # chance to re-enter the next day because the BLOCK policy
-            # holds the position open across the date boundary even
-            # though the user opted into ``eod_kill_switch``.
+            # Per-session ``eod_kill_switch`` flatten. Default cutoff
+            # ("rth_close", CLAUDE.md §7.12) walks back to the last RTH
+            # bar <= 16:00 ET; optional "pause_2000" walks back to the
+            # last active 23/5 bar before the 20:00 ET pause.
             if (
                 ctx.current_session_et_date is not None
                 and exit_strategy.eod_kill_switch
                 and ctx.position_open
                 and ctx.position_qty > 0.0
                 and i > 0
-                and (prior_idx := _find_last_rth_bar_at_or_before(
-                    bars, i - 1, rth_mask=rth_mask,
+                and (prior_idx := _find_last_bar_matching(
+                    i - 1, eod_kill_mask,
                 )) >= 0
             ):
                 _synthesize_eod_flatten_fills(
@@ -1606,7 +1618,7 @@ def evaluate_symbol(
             normalized_conditions=normalized_conditions,
             bar_ts=ts,
             et_now=et_now,
-            is_rth=is_rth,
+            is_rth=is_market_open,
             interval=interval,
         )
         if fired:
@@ -1623,13 +1635,14 @@ def evaluate_symbol(
             ctx.last_fire_ts = ts
 
     # EOD kill-switch: if the strategy mandates flatten-at-EOD and we still
-    # have an open position when the timeline runs out, sweep on the last bar.
+    # have an open position when the timeline runs out, sweep on the last
+    # eligible bar (RTH close for rth_close, last active 23/5 bar for pause_2000).
     if (
         exit_strategy.eod_kill_switch
         and ctx.position_open
         and ctx.position_qty > 0.0
-        and (last_idx := _find_last_rth_bar_at_or_before(
-            bars, n - 1, rth_mask=rth_mask,
+        and (last_idx := _find_last_bar_matching(
+            n - 1, eod_kill_mask,
         )) >= 0
     ):
         # Synthetic flatten at the last RTH bar's close (market-on-close) —

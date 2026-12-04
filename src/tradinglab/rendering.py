@@ -318,7 +318,7 @@ def _vectorized_candle_geometry(
     lo = lows[keep]
     cl = closes[keep]
     sess = sessions[keep]
-    extended = (sess == "pre") | (sess == "post")
+    extended = sess == "extended"
     bull = cl >= o
     src_global = keep + start
     x = (src_global + x_offset).astype(np.float64)
@@ -372,7 +372,7 @@ def _vectorized_vol_geometry(
     cl = closes[keep]
     v = vols[keep]
     sess = sessions[keep]
-    extended = (sess == "pre") | (sess == "post")
+    extended = sess == "extended"
     bull = cl >= o
     src_global = keep + start
     x = (src_global + x_offset).astype(np.float64)
@@ -751,7 +751,11 @@ def draw_session_shading(
     from matplotlib.patches import Rectangle
     from matplotlib.transforms import blended_transform_factory
 
-    from .constants import classify_session
+    from .core.session_calendar import (
+        _to_et_wall,
+        classify_session,
+        is_post_close_window,
+    )
 
     if end is None:
         end = len(candles)
@@ -766,38 +770,44 @@ def draw_session_shading(
     trans = blended_transform_factory(ax.transData, ax.transAxes)
     color_for = {"pre": pre_color, "post": post_color}
 
-    def _shade_session(c: Candle) -> str:
-        """Return the session label to use for shading a given candle.
+    def _shade_kind(c: Candle) -> str:
+        """Return ``"pre"``, ``"post"``, or ``"regular"`` tint key for ``c``.
 
-        Real bars contribute their stored ``session``. Gap placeholders
-        only contribute when the chart is intraday — in which case the
-        wall-clock classification of the gap's timestamp drives the
-        band so the visual stays continuous across one-sided missing
-        bars in compare mode.
+        ``Candle.session`` is binary (``"regular"`` / ``"extended"`` /
+        ``"gap"``). For extended bars (and intraday gaps whose clock falls
+        outside RTH), the tint hue is derived from the bar's ET wall clock:
+        ``16:00–20:00`` gets ``post_color`` and ``21:00–09:30`` gets
+        ``pre_color`` — so the tint flip at 21:00 ET naturally marks the
+        20:00–21:00 daily pause between consecutive trading days.
         """
         if c.session == "gap":
             if not intraday:
                 return "regular"
-            return classify_session(c.date.hour, c.date.minute)
-        return c.session
+            et_dt = _to_et_wall(c.date)
+            if classify_session(et_dt.hour, et_dt.minute) != "extended":
+                return "regular"
+            return "post" if is_post_close_window(et_dt.hour, et_dt.minute) else "pre"
+        if c.session != "extended":
+            return "regular"
+        et_dt = _to_et_wall(c.date)
+        return "post" if is_post_close_window(et_dt.hour, et_dt.minute) else "pre"
 
-    # Walk the slice, grouping consecutive bars (real or gap-via-clock)
-    # that share the same extended-hours session label. Break runs when
-    # the session kind changes (e.g. pre→regular→post within a single
-    # day yields two separate bands with distinct colors).
+    # Walk the slice, grouping consecutive bars (real or intraday-gap)
+    # that share the same clock-derived tint. Breaking runs on tint changes
+    # naturally splits 16:00–20:00 post-close from 21:00–09:30 pre-open.
     i = start
     while i < end:
-        sess = _shade_session(candles[i])
-        if sess in color_for:
+        tint = _shade_kind(candles[i])
+        if tint in color_for:
             j = i
-            while j < end and _shade_session(candles[j]) == sess:
+            while j < end and _shade_kind(candles[j]) == tint:
                 j += 1
             x0 = i + x_offset - 0.5
             x1 = (j - 1) + x_offset + 0.5
             rect = Rectangle(
                 (x0, 0), x1 - x0, 1,
                 transform=trans,
-                facecolor=color_for[sess], edgecolor="none",
+                facecolor=color_for[tint], edgecolor="none",
                 alpha=0.14, zorder=0,
             )
             ax.add_patch(rect)

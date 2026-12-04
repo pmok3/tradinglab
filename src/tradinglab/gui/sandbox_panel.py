@@ -104,11 +104,17 @@ class SandboxPanel(ttk.Frame):
 
         nav = ttk.Frame(self)
         nav.grid(row=3, column=0, sticky="ew", **pad)
-        ttk.Button(nav, text="Next bar (\u2192)", command=self._on_next_bar) \
+        nav_top = ttk.Frame(nav)
+        nav_top.pack(fill=tk.X)
+        ttk.Button(nav_top, text="Next bar (\u2192)", command=self._on_next_bar) \
             .pack(side=tk.LEFT, expand=True, fill=tk.X, padx=2)
-        ttk.Button(nav, text="Skip day (\u21e7\u2192)",
+        ttk.Button(nav_top, text="Skip day (\u21e7\u2192)",
                    command=self._on_skip_day) \
             .pack(side=tk.LEFT, expand=True, fill=tk.X, padx=2)
+        self._skip_rth_btn = ttk.Button(
+            nav, text="Skip to 09:30 Open", command=self._on_skip_to_rth_open,
+        )
+        self._skip_rth_btn.pack(fill=tk.X, padx=2, pady=(4, 0))
 
         # Focus list — pick which ticker is on the primary chart.
         ttk.Label(self, text="Focus ticker:").grid(row=4, column=0, sticky="w", **pad)
@@ -358,6 +364,29 @@ class SandboxPanel(ttk.Frame):
         self._commit_day_note()
         outcome = skip()
         self._status_for_skip(outcome)
+
+    def _on_skip_to_rth_open(self) -> None:
+        """Fast-forward from overnight/pre-open extended hours to 09:30 ET open."""
+        ctl = self.controller
+        if ctl is None or not ctl.is_active():
+            return
+        skip_rth = getattr(ctl, "skip_to_rth_open", None)
+        if skip_rth is None:
+            return
+        self._commit_day_note()
+        outcome = skip_rth()
+        try:
+            if outcome.exhausted:
+                self.app._status.info("Sandbox: end of replay reached")
+            elif outcome.bars_advanced == 0:
+                self.app._status.info("Sandbox: already at or past 09:30 ET open")
+            else:
+                n = outcome.bars_advanced
+                self.app._status.info(
+                    f"Sandbox: jumped {n} bar{'' if n == 1 else 's'} toward 09:30 ET open"
+                )
+        except Exception:  # noqa: BLE001
+            pass
 
     def _status_for_skip(self, outcome) -> None:
         """Summarise a skip in the status line. Never raises."""

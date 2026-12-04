@@ -611,6 +611,61 @@ def test_eod_kill_switch_only_fires_once(evaluator: ExitEvaluator,
     assert len(sink.submitted) == 1
 
 
+def test_eod_kill_cutoff_pause_2000_holds_past_rth_and_fires_before_pause(
+    evaluator: ExitEvaluator,
+    tracker: PositionTracker,
+    sink: _RecordingSink,
+) -> None:
+    """eod_kill_cutoff='pause_2000' holds through 16:00 RTH close and flattens
+    at 20:00 - eod_offset_min (19:55)."""
+    pos = _open_long(tracker, qty=100.0, price=180.0)
+    strat = ExitStrategy(
+        name="pause-kill",
+        legs=[_stop_leg(170.0)],
+        eod_kill_switch=True,
+        eod_offset_min=5,
+        eod_kill_cutoff="pause_2000",
+    )
+    evaluator.attach_strategy(pos.id, strat)
+    # 15:55 and 16:05 -> must NOT fire
+    assert evaluator.on_bar(
+        pos.id, _bar(180, 181, 179, 180, ts=datetime(2026, 12, 7, 15, 55, tzinfo=timezone.utc))
+    ) == []
+    assert evaluator.on_bar(
+        pos.id, _bar(180, 181, 179, 180, ts=datetime(2026, 12, 7, 16, 5, tzinfo=timezone.utc))
+    ) == []
+    # 19:55 -> fires!
+    fired = evaluator.on_bar(
+        pos.id, _bar(180, 181, 179, 180, ts=datetime(2026, 12, 7, 19, 55, tzinfo=timezone.utc))
+    )
+    assert len(fired) == 1
+    assert fired[0].kind == ExitOrderKind.MARKET
+    assert fired[0].qty == 100.0
+
+
+def test_eod_kill_switch_does_not_fire_on_2100_overnight_open(
+    evaluator: ExitEvaluator,
+    tracker: PositionTracker,
+) -> None:
+    """21:00–23:59 ET is the START of the next trade_date, NOT past EOD —
+    a freshly opened overnight position must never be flattened immediately."""
+    for cutoff in ("rth_close", "pause_2000"):
+        pos = _open_long(tracker, qty=50.0, price=180.0)
+        strat = ExitStrategy(
+            name=f"overnight-{cutoff}",
+            legs=[_stop_leg(170.0)],
+            eod_kill_switch=True,
+            eod_offset_min=5,
+            eod_kill_cutoff=cutoff,
+        )
+        evaluator.attach_strategy(pos.id, strat)
+        overnight_bar = _bar(
+            180, 181, 179, 180,
+            ts=datetime(2026, 12, 6, 21, 5, tzinfo=timezone.utc),
+        )
+        assert evaluator.on_bar(pos.id, overnight_bar) == []
+
+
 # ---------------------------------------------------------------------------
 # Panic flatten (3)
 # ---------------------------------------------------------------------------

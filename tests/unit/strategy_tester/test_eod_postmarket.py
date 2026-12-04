@@ -404,3 +404,104 @@ def test_per_day_eod_kill_fills_at_rth_close_not_open() -> None:
         f"per-day EOD kill filled at {fill_price}; expected Monday's last RTH "
         f"close {monday_last_rth.close}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Test 7: 23/5 extensions — pause_2000 EOD kill, overnight trade_date roll,
+#         and extended-hours require_market_open
+# ---------------------------------------------------------------------------
+
+
+def test_eod_kill_pause_2000_flattens_at_1955_not_1600() -> None:
+    """eod_kill_cutoff='pause_2000' flattens on the last active 23/5 bar
+    before the 20:00 ET pause (19:55 ET), NOT at the 16:00 ET RTH close."""
+    monday = datetime(2026, 12, 7)
+    tuesday = datetime(2026, 12, 8)
+    monday_candles = _build_candles(
+        day=monday, start_time=time(9, 30), end_time=time(19, 55),
+    )
+    candles = monday_candles + _build_candles(
+        day=tuesday, start_time=time(9, 30), end_time=time(11, 0),
+    )
+    exit_strat = ExitStrategy(
+        id="exit-eod-pause",
+        name="EOD pause 20:00",
+        legs=[],
+        eod_kill_switch=True,
+        eod_kill_cutoff="pause_2000",
+    )
+    result = evaluate_symbol(
+        symbol="TEST",
+        candles=candles,
+        interval="5m",
+        entry_strategy=_market_long_strategy(),
+        exit_strategy=exit_strat,
+        starting_cash=1_000_000.0,
+        cost_model=CostModel(slippage_bps=0.0),
+        include_extended_hours=True,
+    )
+    sells = [f for f in result.fills if f.side.value == "sell"]
+    assert len(sells) >= 1
+    assert _et_hhmm(float(sells[0].fill_ts)) == (19, 55)
+    assert float(sells[0].fill_price) == monday_candles[-1].close
+
+
+def test_overnight_2100_entry_holds_past_midnight_and_flattens_at_rth_close() -> None:
+    """With include_extended_hours=True and require_market_open=True:
+    * Sunday 21:05 ET is active 23/5 -> entry fires!
+    * Midnight (Sun 23:55 -> Mon 00:00 ET) is the SAME trade_date -> NO bogus EOD roll!
+    * Monday 21:00 ET rolls trade_date to Tuesday -> flattens at Monday 16:00 ET (rth_close).
+    """
+    sun = datetime(2026, 12, 6)
+    mon = datetime(2026, 12, 7)
+    candles = (
+        _build_candles(day=sun, start_time=time(21, 0), end_time=time(23, 55), step_minutes=15)
+        + _build_candles(day=mon, start_time=time(0, 0), end_time=time(19, 45), step_minutes=15)
+        + _build_candles(day=mon, start_time=time(21, 0), end_time=time(21, 30), step_minutes=15)
+    )
+    entry = _market_long_strategy(
+        require_market_open=True, arm_start="21:00", arm_end="23:59",
+    )
+    result = evaluate_symbol(
+        symbol="TEST",
+        candles=candles,
+        interval="15m",
+        entry_strategy=entry,
+        exit_strategy=_eod_only_exit(),  # default rth_close
+        starting_cash=1_000_000.0,
+        cost_model=CostModel(slippage_bps=0.0),
+        include_extended_hours=True,
+    )
+    buys = [f for f in result.fills if f.side.value == "buy"]
+    sells = [f for f in result.fills if f.side.value == "sell"]
+    # Entered Sun 21:15 (filled next tick after Sun 21:00 signal), closed Mon 16:00
+    assert len(buys) >= 1
+    assert datetime.fromtimestamp(float(buys[0].fill_ts), tz=_ET).date().day == 6
+    assert len(sells) >= 1
+    assert datetime.fromtimestamp(float(sells[0].fill_ts), tz=_ET).date().day == 7
+    assert _et_hhmm(float(sells[0].fill_ts)) == (16, 0)
+
+
+def test_require_market_open_blocks_daily_pause_and_weekend_with_extended_hours() -> None:
+    """Even with include_extended_hours=True, 20:00–21:00 ET daily pause and
+    Saturday bars are NOT active 23/5 hours and must stay blocked."""
+    sat = datetime(2026, 12, 5)
+    mon = datetime(2026, 12, 7)
+    candles = (
+        _build_candles(day=sat, start_time=time(10, 0), end_time=time(12, 0), step_minutes=15)
+        + _build_candles(day=mon, start_time=time(20, 5), end_time=time(20, 55), step_minutes=5)
+    )
+    entry = _market_long_strategy(
+        require_market_open=True, arm_start="", arm_end="",
+    )
+    result = evaluate_symbol(
+        symbol="TEST",
+        candles=candles,
+        interval="5m",
+        entry_strategy=entry,
+        exit_strategy=_eod_only_exit(),
+        starting_cash=1_000_000.0,
+        cost_model=CostModel(),
+        include_extended_hours=True,
+    )
+    assert result.fills == []

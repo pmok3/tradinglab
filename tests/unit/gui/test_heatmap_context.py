@@ -36,17 +36,19 @@ def _et(y, m, d, hh, mm) -> float:
 @pytest.mark.parametrize(
     "hh, mm, expected",
     [
-        (2, 0, "closed"),    # overnight — nothing trades
-        (4, 0, "pre"),       # extended session opens
-        (8, 15, "pre"),
-        (9, 29, "pre"),
+        (2, 0, "extended"),    # 23/5 overnight active
+        (4, 0, "extended"),
+        (8, 15, "extended"),
+        (9, 29, "extended"),
         (9, 30, "regular"),
         (12, 0, "regular"),
         (15, 59, "regular"),
-        (16, 0, "post"),
-        (19, 59, "post"),
-        (20, 0, "closed"),   # extended session closes
-        (23, 0, "closed"),
+        (16, 0, "extended"),
+        (19, 59, "extended"),
+        (20, 0, "closed"),     # 20:00–21:00 daily maintenance pause
+        (20, 59, "closed"),
+        (21, 0, "extended"),   # next trade_date opens
+        (23, 0, "extended"),
     ],
 )
 def test_market_state_across_a_weekday(hh, mm, expected):
@@ -54,18 +56,28 @@ def test_market_state_across_a_weekday(hh, mm, expected):
     assert market_state_at(_et(2024, 6, 3, hh, mm)) == expected
 
 
-@pytest.mark.parametrize("day", [1, 2])  # 2024-06-01 Sat, 06-02 Sun
-def test_weekend_is_closed_at_every_hour(day):
-    for hh in (4, 10, 12, 17, 21):
-        assert market_state_at(_et(2024, 6, day, hh, 0)) == "closed"
+def test_weekend_and_sunday_2100_open():
+    # Saturday 2024-06-01 is closed all day.
+    for hh in (0, 4, 10, 12, 17, 21):
+        assert market_state_at(_et(2024, 6, 1, hh, 0)) == "closed"
+    # Sunday 2024-06-02 is closed until 21:00 ET, then opens as "extended".
+    for hh in (0, 4, 10, 12, 17, 20):
+        assert market_state_at(_et(2024, 6, 2, hh, 0)) == "closed"
+    assert market_state_at(_et(2024, 6, 2, 21, 0)) == "extended"
+    assert market_state_at(_et(2024, 6, 2, 23, 30)) == "extended"
 
 
-def test_overnight_is_not_reported_as_pre_market():
-    """``classify_session`` folds overnight into "pre" because that is
-    the right *bar* tag. A live map must not: 08:00 has tradeable
-    prints and 02:00 does not."""
-    assert market_state_at(_et(2024, 6, 3, 2, 0)) == "closed"
-    assert market_state_at(_et(2024, 6, 3, 8, 0)) == "pre"
+def test_market_states_are_binary_plus_closed_and_badges_match():
+    from tradinglab.gui.sandbox_heatmap import SandboxHeatmapWindow
+
+    assert MARKET_STATES == ("regular", "extended", "closed")
+    for state, expected_badge in (
+        ("regular", "OPEN"),
+        ("extended", "EXTENDED"),
+        ("closed", "CLOSED"),
+    ):
+        stub = SimpleNamespace(controller=SimpleNamespace(market_state=lambda s=state: s))
+        assert SandboxHeatmapWindow._market_state_label(stub) == expected_badge
 
 
 def test_a_bad_timestamp_reads_as_closed_rather_than_raising():

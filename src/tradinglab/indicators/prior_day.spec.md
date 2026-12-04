@@ -1,6 +1,6 @@
 # indicators/prior_day.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Prior Day High / Low / Close (PDH / PDL / PDC) reference lines for intraday charts. Draws three horizontal lines at the previous completed regular-session trading day's high, low, and close. These are the most fundamental S/R levels for discretionary intraday trading: PDH/PDL define yesterday's range (breakout/rejection setups), PDC defines the gap (above/below yesterday's close).
@@ -20,7 +20,11 @@ Prior Day High / Low / Close (PDH / PDL / PDC) reference lines for intraday char
 - External: `numpy`.
 
 ## Design Decisions
-- **Regular session only.** PDH/PDL/PDC are computed from 9:30–16:00 ET bars only (`regular_only=True`). Extended hours are excluded — low-liquidity pre/post noise doesn't define the institutional-accepted prior day range.
+- **Follows the chart's Extended Hours toggle (`regular_only=False`).**
+  Uses `session_groups_np(bars, regular_only=False)` grouped by canonical
+  21:00 ET `trade_date`. When Extended Hours is OFF only regular bars are
+  present (RTH H/L/C); when ON, extended bars contribute to their `trade_date`
+  H/L/C and levels update at the 21:00 ET rollover. Gaps are excluded.
 - **Derive from intraday bars, not daily bars.** Uses `session_groups_np` to group loaded intraday bars by calendar day and compute H/L/C from the prior day's group. No coupling to the data fetching layer — the indicator stays pure. Trade-off: if only today's bars are loaded (no prior day in the data), all outputs are NaN and no lines appear.
 - **Constant per session with seam breaks.** Bars in a given intraday session carry the same PDH/PDL/PDC values, except the last regular bar of each already-referenced session is reset to NaN before the next session starts. That NaN break prevents matplotlib from drawing a vertical connector when the level changes day-to-day.
 - **Rolling per day.** When multiple days are loaded, each day's bars use the immediately preceding day's H/L/C. Day 3's bars show day 2's levels, not day 1's.

@@ -100,9 +100,13 @@ def test_regular_bars_are_regular_per_app_predicate():
     assert all(is_regular_session(c.date) for c in cs)
 
 
-def test_extended_scenario_produces_all_three_session_classes():
+def test_extended_scenario_produces_binary_sessions_covering_pre_and_post():
+    from tradinglab.core.session_calendar import is_post_close_window, is_pre_open_window
+
     cs = ms.candles("AAA", "5m", scenario="extended", days=3)
-    assert {c.session for c in cs} == {"pre", "regular", "post"}
+    assert {c.session for c in cs} == {"regular", "extended"}
+    assert any(is_pre_open_window(c.date.hour, c.date.minute) for c in cs)
+    assert any(is_post_close_window(c.date.hour, c.date.minute) for c in cs)
 
 
 def test_default_scenario_is_regular_only():

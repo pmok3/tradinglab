@@ -1,6 +1,6 @@
 # entries/evaluator.py — live entry-strategy evaluator
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -63,11 +63,12 @@ class EvaluatorStats:
 
 1. `enabled` (config; enforced at `arm()`).
 2. `armed` (runtime).
-3. `arm_window_start ≤ now ≤ arm_window_end` (ET).
+3. `arm_window` (ET; supports midnight-wrapping 23/5 windows when `arm_window_start > arm_window_end`).
 4. `position_already_open_policy == BLOCK` + open position exists for
    the (strategy, symbol).
 5. Per-(strategy, symbol) cooldown.
-6. `max_fires_per_session_per_symbol` / `max_fires_per_session_total`.
+6. `max_fires_per_session_per_symbol` / `max_fires_per_session_total`
+   (counters auto-roll on canonical 21:00 ET `trade_date`).
 7. Dedup ring (`_DEDUP_LRU_SIZE = 1024`) keyed on
    `(strategy_id, symbol, bar_ts_ns)`.
 8. Trigger evaluation, reference-price resolution, and sizing.

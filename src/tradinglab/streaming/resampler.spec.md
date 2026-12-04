@@ -1,6 +1,6 @@
 # `streaming/resampler.py` — design notes
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -20,8 +20,10 @@ historical fetcher. This module only fills the intraday gap.
   `session_open_time`.
   Optional `correction_buckets=2` enables current/previous-bucket minute
   replacement; default `0` preserves the history/scanner API and event behavior.
-  Optional `session_segments=True` chooses US equity pre/regular/post anchors
-  rather than the default fixed `session_open_time`.
+  Optional `session_segments=True` chooses TradingView-matched 23/5 US equity
+  session anchors (`21:00–09:30` cross-midnight pre-open, `09:30–16:00`
+  regular, `16:00–20:00` post-close) rather than the default fixed
+  `session_open_time`.
 * `target_interval` / `target_minutes` — read-only properties exposing
   the configured interval string and minute width.
 * `on_1m_tick(candle, *, forming) -> List[BarEvent]` — main entry.
@@ -33,11 +35,13 @@ historical fetcher. This module only fills the intraday gap.
 * `bucket_start_for(stamp)` — expose the configured boundary calculation.
 * `bucket_end_for(stamp)` — end-exclusive boundary, clipped at the session end
   when `session_segments=True`.
-* `session_anchor(candle) -> datetime` — exchange-local start of the date/session
-  segment, shared by REST and live aggregation. Session boundary constants come
-  from `core.session_calendar`; aware times normalize through `core.timezones.ET`.
-* `equity_bucket_bounds(stamp, interval)` — shared session-anchored `[start,end)`;
-  rejects timestamps outside extended market hours.
+* `session_anchor(candle) -> datetime` — exchange-local start of the 23/5
+  session segment (`21:00` prior evening for pre-open, `09:30` for regular,
+  `16:00` for post-close), derived from the bar's ET clock rather than legacy
+  `"pre"`/`"post"` strings. Rejects the `20:00–21:00` daily pause.
+* `equity_bucket_bounds(stamp, interval)` — shared TradingView-matched
+  session-anchored, session-clipped `[start, end)`; rejects timestamps inside
+  the `20:00–21:00` daily pause or closed weekend hours.
 * `covers(start, through, *, sealed=False)` — inclusive retained-minute coverage;
   `sealed=True` additionally requires authoritative `forming=False` contributions.
 * `retained_minute_count` — bounded correction-mode diagnostic.

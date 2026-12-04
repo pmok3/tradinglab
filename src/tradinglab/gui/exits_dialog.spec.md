@@ -1,6 +1,6 @@
 # gui/exits_dialog.py — Spec
 
-Last updated: 2026-09-14
+Last updated: 2026-12-04
 
 The library pane has zero resize weight: its measured filter/button width is
 reserved while the editor receives resize slack. This prevents a stale narrow
@@ -99,7 +99,7 @@ harmless.
 
 ```
 +-- Library ------+-- Editor ----------------------------------------+
-| Name | Kind     |  Header: name / EOD kill-switch / offset min     |
+| Name | Kind     |  Header: name / EOD kill-switch + cutoff + offset|
 | Show filter     |  Legs: one _LegFrame per leg                    |
 | [+ New]         |    each leg owns _TriggerRow children            |
 | [+ Bracket]     |  OCO Groups: leg chips + cancel_on dropdowns    |

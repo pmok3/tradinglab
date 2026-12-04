@@ -38,7 +38,7 @@ def _make(n, *, tz=_ET, micros=False, naive=False, start=None):
         d = base + timedelta(minutes=5 * i)
         if micros:
             d = d + timedelta(microseconds=(i * 137) % 1_000_000)
-        sess = "pre" if i % 7 == 0 else "post" if i % 11 == 0 else "regular"
+        sess = "extended" if (i % 7 == 0 or i % 11 == 0) else "regular"
         out.append(
             Candle(date=d, open=1.0 + i, high=2.0 + i, low=0.5 + i,
                    close=1.5 + i, volume=1000 + i, session=sess)

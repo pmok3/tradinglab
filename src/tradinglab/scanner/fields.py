@@ -51,6 +51,10 @@ from ..indicators.base import (
     indicator_scannable_outputs,
     iter_indicator_factories,
 )
+from ..indicators.sessions import (
+    _et_trade_days_and_tod_min,
+    trade_date_ints_np,
+)
 from ._bars_cache import BarsKeyedCache
 from .model import FIELD_KIND_INDICATOR, FieldRef
 
@@ -215,12 +219,12 @@ def _b_gap_pct(b: BarsNp, i: int, p: Mapping[str, Any]) -> float | None:
     return float((o - prev) / prev * 100.0)
 
 
-# Per-BarsNp cache of timestamps rounded to ``datetime64[D]`` (ET-naive
-# calendar date). Computing this fresh from ``b.timestamps`` is O(N) and
-# was previously repeated PER BAR by every call to ``_today_mask`` /
-# ``_b_bars_since_open`` — making scanner evaluation O(N²) over a Run.
-# Mirrors the ``_ha_cache`` / ``_kb_cache`` pattern: ``id(bars)``-keyed
-# LRU with identity-recycle guard (see ``_bars_cache.py``).
+# Per-BarsNp cache of canonical 21:00 ET ``trade_date`` as ``datetime64[D]``.
+# Computing this fresh from ``b.timestamps`` is O(N) and was previously
+# repeated PER BAR by every call to ``_today_mask`` / ``_b_bars_since_open``
+# — making scanner evaluation O(N²) over a Run. Mirrors the ``_ha_cache`` /
+# ``_kb_cache`` pattern: ``id(bars)``-keyed LRU with identity-recycle guard
+# (see ``_bars_cache.py``).
 _days_cache: BarsKeyedCache[np.ndarray] = BarsKeyedCache(max_size=64)
 
 
@@ -238,7 +242,7 @@ _session_day_cache: BarsKeyedCache[_SessionDayArrays] = BarsKeyedCache(max_size=
 
 
 def _days_for(b: BarsNp) -> np.ndarray:
-    """Return cached ``datetime64[D]`` array (one entry per timestamp).
+    """Return cached canonical 21:00 ET ``trade_date`` array (``datetime64[D]``).
 
     Empty timestamps → empty array. The returned array is shared across
     callers; treat as read-only.
@@ -247,7 +251,7 @@ def _days_for(b: BarsNp) -> np.ndarray:
         return np.empty(0, dtype="datetime64[D]")
     return _days_cache.get_or_compute(
         b,
-        lambda x: x.timestamps.astype("datetime64[D]"),
+        lambda x: trade_date_ints_np(x).astype("datetime64[D]"),
         extra_key=int(b.timestamps.size),
     )
 
@@ -263,16 +267,14 @@ def _compute_session_day_arrays(b: BarsNp) -> _SessionDayArrays:
             bars_since_open=empty_f,
         )
 
-    days = _days_for(b)
-    day_starts_ns = days.astype("datetime64[ns]")
-    deltas = (b.timestamps - day_starts_ns).astype("timedelta64[s]").astype(np.int64)
-    minutes = (deltas // 60).astype(np.float64)
+    days_int, tod_min = _et_trade_days_and_tod_min(b)
+    minutes = tod_min.astype(np.float64)
 
     hod = np.full(n, np.nan, dtype=np.float64)
     lod = np.full(n, np.nan, dtype=np.float64)
     bars_since_open = np.zeros(n, dtype=np.float64)
 
-    day_breaks = np.flatnonzero(days[1:] != days[:-1]) + 1
+    day_breaks = np.flatnonzero(days_int[1:] != days_int[:-1]) + 1
     starts = np.concatenate(([0], day_breaks))
     ends = np.concatenate((day_breaks, [n]))
 
@@ -343,7 +345,7 @@ def _b_lod(b: BarsNp, i: int, p: Mapping[str, Any]) -> float | None:
 
 
 def _b_time_of_day(b: BarsNp, i: int, p: Mapping[str, Any]) -> float | None:
-    """Minutes since UTC midnight at the current bar's timestamp."""
+    """Minutes since ET midnight (0–1439) at the current bar's timestamp."""
     if i < 0 or i >= b.timestamps.size:
         return None
     return float(_session_day_arrays_for(b).minutes_since_midnight[i])
@@ -686,7 +688,7 @@ _BUILTINS: tuple[FieldSpec, ...] = (
               resets_daily=True),
     FieldSpec(id="time_of_day", label="Time of Day (min)",
               kind="builtin", builtin_compute=_b_time_of_day,
-              description="Minutes since midnight UTC",
+              description="Minutes since midnight ET (0-1439)",
               resets_daily=True),
     FieldSpec(id="bars_since_open", label="Bars Since Open",
               kind="builtin", builtin_compute=_b_bars_since_open,

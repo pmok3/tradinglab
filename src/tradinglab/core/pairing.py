@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from ..constants import is_intraday
 from ..models import Candle
+from .session_calendar import trade_date
 
 
 def apply_pair_filter(
@@ -124,33 +125,27 @@ def align_pair(
     def _in_keep(ts: float) -> bool:
         return keep_window is not None and keep_window[0] <= ts <= keep_window[1]
 
-    lo_day = max(primary[0].date.date(), compare[0].date.date())
-    # Overlap guard: if the two series share no calendar day at all, leave
+    daily_grain = interval is not None and not is_intraday(interval)
+    _day_of = (lambda c: c.date.date()) if daily_grain else (lambda c: trade_date(c.date))
+
+    lo_day = max(_day_of(primary[0]), _day_of(compare[0]))
+    # Overlap guard: if the two series share no trading day at all, leave
     # them unaligned (legacy behaviour).
-    overlap_hi = min(primary[-1].date.date(), compare[-1].date.date())
+    overlap_hi = min(_day_of(primary[-1]), _day_of(compare[-1]))
     if lo_day > overlap_hi:
         return list(primary), list(compare)
-    # Align out to the UNION end-day, NOT the intersection. Clipping the top
-    # end to ``min`` dropped the side that extends further — most importantly
-    # the primary's TODAY bars when the compare ticker's intraday data still
-    # lags a calendar day behind (stale cache / provider lag). Under a
-    # drill-down-to-today the preserved index-based xlim then pointed past the
-    # now-shorter primary list and EVERY candle vanished. Keeping
-    # ``hi_day = max`` retains those trailing bars; the lagging side gets gap
-    # placeholders for the days it doesn't cover. Audit
-    # ``compare-today-drilldown-clip``.
-    hi_day = max(primary[-1].date.date(), compare[-1].date.date())
+    hi_day = max(_day_of(primary[-1]), _day_of(compare[-1]))
 
-    # Daily and coarser bars align by calendar day, not exact timestamp.
-    if interval is not None and not is_intraday(interval):
+    # Daily and coarser bars align by calendar/session date, not exact timestamp.
+    if daily_grain:
         by_p = {
-            c.date.date(): c
+            _day_of(c): c
             for c in primary
-            if (lo_day <= c.date.date() <= hi_day) or _in_keep(c.date.timestamp())
+            if (lo_day <= _day_of(c) <= hi_day) or _in_keep(c.date.timestamp())
         }
         by_c = {
-            c.date.date(): c
-            for c in compare if lo_day <= c.date.date() <= hi_day
+            _day_of(c): c
+            for c in compare if lo_day <= _day_of(c) <= hi_day
         }
         out_p: list[Candle] = []
         out_c: list[Candle] = []
@@ -167,9 +162,12 @@ def align_pair(
     _k = _normalize_pairing_key
     by_p = {
         _k(c.date): c for c in primary
-        if (lo_day <= c.date.date() <= hi_day) or _in_keep(c.date.timestamp())
+        if (lo_day <= _day_of(c) <= hi_day) or _in_keep(c.date.timestamp())
     }
-    by_c = {_k(c.date): c for c in compare if lo_day <= c.date.date() <= hi_day}
+    by_c = {
+        _k(c.date): c for c in compare
+        if lo_day <= _day_of(c) <= hi_day
+    }
     merged = sorted(set(by_p) | set(by_c))
 
     out_p = []

@@ -179,3 +179,78 @@ def test_day_index_map_first_index_wins_on_duplicate_day():
     ]
     m = _build_day_index_map(same_day)
     assert m[_ms(2024, 1, 5) // _MS_PER_DAY] == 0
+
+
+def test_intraday_23_5_events_anchor_time_aware_bmo_amc_on_et_trade_date():
+    """On a 23/5 intraday chart (Extended Hours ON), events for Monday Dec 7:
+    * BMO earnings, dividends, splits, and untimed earnings anchor to the
+      09:30 ET first regular-session bar (NOT Sunday 21:00 overnight).
+    * AMC earnings anchor to the 16:00 ET post-close bar.
+    """
+    from tradinglab.core.timezones import get_et
+    from tradinglab.models import Candle
+
+    et = get_et()
+    candles = [
+        # Index 0: Sun 21:00 ET (Monday Dec 7 trade_date, overnight extended)
+        Candle(_dt.datetime(2026, 12, 6, 21, 0, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        # Index 1: Mon 08:00 ET (pre-open extended)
+        Candle(_dt.datetime(2026, 12, 7, 8, 0, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        # Index 2: Mon 09:30 ET (RTH open)
+        Candle(_dt.datetime(2026, 12, 7, 9, 30, tzinfo=et), 101, 102, 100, 101, 1000, "regular"),
+        # Index 3: Mon 15:55 ET (RTH close)
+        Candle(_dt.datetime(2026, 12, 7, 15, 55, tzinfo=et), 102, 103, 101, 102, 1000, "regular"),
+        # Index 4: Mon 16:00 ET (post-close AMC bar)
+        Candle(_dt.datetime(2026, 12, 7, 16, 0, tzinfo=et), 105, 106, 104, 105, 500, "extended"),
+        # Index 5: Mon 21:00 ET (Tuesday Dec 8 trade_date, overnight extended)
+        Candle(_dt.datetime(2026, 12, 7, 21, 0, tzinfo=et), 106, 107, 105, 106, 200, "extended"),
+    ]
+    view = EventsView(
+        past_dividends=[
+            DividendRecord(ex_ts=_ms(2026, 12, 7), symbol="X", amount=0.5, kind="cash", source="t"),
+            DividendRecord(ex_ts=_ms(2026, 12, 7), symbol="X", amount=0.0, kind="stock_split",
+                           ratio_num=2, ratio_den=1, source="t"),
+        ],
+        past_earnings=[
+            EarningsRecord(ts=_ms(2026, 12, 7), symbol="X", when="BMO",
+                           eps_estimate=1.0, eps_actual=1.2, source="t"),
+            EarningsRecord(ts=_ms(2026, 12, 7), symbol="X", when="AMC",
+                           eps_estimate=1.0, eps_actual=1.3, source="t"),
+            EarningsRecord(ts=_ms(2026, 12, 7), symbol="X", when="",
+                           eps_estimate=1.0, eps_actual=1.1, source="t"),
+            # Tuesday Dec 8 with only overnight bar loaded -> fallback to index 5
+            EarningsRecord(ts=_ms(2026, 12, 8), symbol="X", when="BMO",
+                           eps_estimate=1.0, eps_actual=1.4, source="t"),
+        ],
+    )
+    glyphs = build_event_glyphs(view, candles, blind=False)
+    assert len(glyphs) == 6
+    # Cash div & split -> index 2 (09:30 ET)
+    assert glyphs[0].bar_index == 2
+    assert glyphs[1].bar_index == 2
+    # BMO earnings -> index 2 (09:30 ET)
+    assert glyphs[2].bar_index == 2
+    # AMC earnings -> index 4 (16:00 ET)
+    assert glyphs[3].bar_index == 4
+    # Untimed earnings -> index 2 (09:30 ET)
+    assert glyphs[4].bar_index == 2
+    # Tuesday BMO with only Sun/Mon-21:00 overnight bar loaded -> fallback index 5
+    assert glyphs[5].bar_index == 5
+
+
+def test_intraday_rth_only_amc_falls_back_to_last_rth_bar():
+    from tradinglab.core.timezones import get_et
+    from tradinglab.models import Candle
+
+    et = get_et()
+    candles = [
+        Candle(_dt.datetime(2026, 12, 7, 9, 30, tzinfo=et), 101, 102, 100, 101, 1000, "regular"),
+        Candle(_dt.datetime(2026, 12, 7, 15, 55, tzinfo=et), 102, 103, 101, 102, 1000, "regular"),
+    ]
+    view = EventsView(past_earnings=[
+        EarningsRecord(ts=_ms(2026, 12, 7), symbol="X", when="AMC",
+                       eps_estimate=1.0, eps_actual=1.3, source="t"),
+    ])
+    glyphs = build_event_glyphs(view, candles, blind=False)
+    assert len(glyphs) == 1
+    assert glyphs[0].bar_index == 1  # last RTH bar (15:55 ET)

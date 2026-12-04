@@ -402,14 +402,33 @@ _BARS_PER_RTH_DAY: dict[str, int] = {
     "1w": 1,   # one bar per week — handled specially below
 }
 
+# Approximate bar counts per 23/5 trading day (1380 min / day: 21:00 -> 20:00 ET).
+_BARS_PER_23_5_DAY: dict[str, int] = {
+    "1m": 1380,
+    "5m": 276,
+    "15m": 92,
+    "30m": 46,
+    "1h": 23,
+    "1d": 1,
+    "1w": 1,
+}
 
-def bars_to_calendar_days(bars: int, interval: str) -> int:
+
+def bars_to_calendar_days(
+    bars: int,
+    interval: str,
+    *,
+    include_extended_hours: bool = False,
+) -> int:
     """Convert a bar count at ``interval`` to a calendar-day window.
 
     Multiplies the trading-day count by **1.5** to absorb weekends +
     US-equity holidays so the runner's pre-pended fetch range is wide
     enough to actually contain ``bars`` trading bars after the date
     slice. Always returns ≥ ``1`` when ``bars > 0``.
+
+    When ``include_extended_hours=True``, intraday intervals use the
+    23/5 bar density (1380 min/day) rather than RTH-only (390 min/day).
 
     For ``1w`` we multiply by 7 (one bar ≈ one calendar week).
     Unknown intervals are treated as ``1d``.
@@ -419,7 +438,8 @@ def bars_to_calendar_days(bars: int, interval: str) -> int:
     iv = (interval or "1d").lower()
     if iv == "1w":
         return max(1, int(math.ceil(bars * 7)))
-    per_day = _BARS_PER_RTH_DAY.get(iv, 1)
+    table = _BARS_PER_23_5_DAY if include_extended_hours else _BARS_PER_RTH_DAY
+    per_day = table.get(iv, 1)
     trading_days = math.ceil(bars / per_day)
     calendar_days = math.ceil(trading_days * 1.5)
     return max(1, int(calendar_days))

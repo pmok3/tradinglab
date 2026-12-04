@@ -174,3 +174,22 @@ def test_session_spec_to_from_dict_round_trip():
     del legacy_payload["decision_logging_enabled"]
     assert SessionSpec.from_dict(
         legacy_payload).decision_logging_enabled is False
+
+
+def test_aggregate_23_5_resets_anchor_on_2100_et_trade_date():
+    """Overnight Sun 21:00 ET -> Mon 00:05 ET stays in ONE trade_date anchor
+    (does not split at midnight), while Mon 21:00 ET starts Tuesday's anchor."""
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    bars = [
+        Candle(_dt.datetime(2026, 12, 6, 23, 30, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        Candle(_dt.datetime(2026, 12, 7, 0, 0, tzinfo=et), 100, 102, 99, 101, 100, "extended"),
+        Candle(_dt.datetime(2026, 12, 7, 21, 0, tzinfo=et), 105, 106, 104, 105, 100, "extended"),
+    ]
+    agg = aggregate(bars, "30m", "1h")
+    # Sun 23:30 + Mon 00:00 merge into ONE 1h bar anchored at Sun 23:30; Mon 21:00 starts fresh!
+    assert len(agg) == 2
+    assert agg[0].date == _dt.datetime(2026, 12, 6, 23, 30, tzinfo=et)
+    assert agg[0].volume == 200
+    assert agg[1].date == _dt.datetime(2026, 12, 7, 21, 0, tzinfo=et)

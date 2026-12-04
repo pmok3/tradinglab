@@ -1,6 +1,6 @@
 # `exits/evaluator.py` — live exit-strategy evaluator
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -119,8 +119,11 @@ runs for every pending leg id then auto-detaches.
 
 ## EOD kill switch
 
-When `bar.date >= session_close_time - eod_offset_min` and
-`strategy.eod_kill_switch=True`:
+When `cutoff_time - eod_offset_min <= bar.date < 21:00` and
+`strategy.eod_kill_switch=True` (where `cutoff_time` is `20:00` for
+`eod_kill_cutoff == "pause_2000"`, else `session_close_time`, default
+`16:00`; bars at `>= 21:00` start the next 23/5 `trade_date` and do not
+fire):
 
 1. Cancel every in-flight order via `sink.cancel_all_for_position`.
 2. Disarm every trigger in every leg.

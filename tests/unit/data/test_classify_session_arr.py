@@ -27,10 +27,11 @@ def test_matches_scalar_across_full_day():
 
 
 def test_session_boundaries():
-    hours = np.array([9, 9, 15, 16, 19, 20, 3])
-    minutes = np.array([29, 30, 59, 0, 59, 0, 0])
+    hours = np.array([9, 9, 15, 16, 19, 20, 21, 3])
+    minutes = np.array([29, 30, 59, 0, 59, 0, 0, 0])
     assert classify_session_arr(hours, minutes) == [
-        "pre", "regular", "regular", "post", "post", "pre", "pre",
+        "extended", "regular", "regular", "extended",
+        "extended", "extended", "extended", "extended",
     ]
 
 
@@ -40,12 +41,12 @@ def test_returns_plain_python_str_not_numpy():
 
 
 def test_labels_are_shared_objects():
-    """A full-day input spans all 3 sessions but must yield at most 3 distinct
+    """A full-day input spans both sessions but must yield exactly 2 distinct
     string objects — proof the labels are shared, not per-bar allocated."""
     hours = np.repeat(np.arange(24), 60)
     minutes = np.tile(np.arange(60), 24)
     got = classify_session_arr(hours, minutes)
-    assert len({id(s) for s in got}) <= 3
+    assert len({id(s) for s in got}) == 2
 
 
 def test_empty_input():

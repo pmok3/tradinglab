@@ -172,7 +172,7 @@ class PriorDayHLC(BaseIndicator):
         if not (self.show_high or self.show_low or self.show_close):
             return result
 
-        groups = session_groups_np(bars, regular_only=True)
+        groups = session_groups_np(bars, regular_only=False)
         if len(groups) < 2:
             return result
 

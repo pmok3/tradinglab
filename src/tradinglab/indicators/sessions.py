@@ -37,6 +37,15 @@ from collections.abc import Sequence
 import numpy as np
 
 from ..core.bars import Bars
+from ..core.session_calendar import (
+    OVERNIGHT_OPEN_SEC,
+    PRE_OPEN_MIN,
+    RTH_OPEN_MIN,
+    _to_et_wall,
+    compute_et_bar_arrays,
+    is_legacy_premarket_window,
+    trade_date,
+)
 from ..models import Candle
 
 # --- Time-of-day keying -----------------------------------------------------
@@ -45,32 +54,49 @@ from ..models import Candle
 TodKey = tuple[int, int]
 
 
-def tod_key(c: Candle) -> TodKey | None:
-    """Return ``(hour, minute)`` for ``c`` or ``None`` if unparsable.
+def _et_trade_days_and_tod_min(bars: Bars) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``(trade_date_ints, et_tod_min)`` for ``bars``.
 
-    Uses the candle's stored datetime as-is (assumed exchange-local).
-    Robust to tz-aware datetimes — the offset is irrelevant once we
-    only look at ``hour`` / ``minute`` of the local wall clock.
+    Honours ``bars.tz_aware``:
+    * ``True`` (real UTC timestamps from tz-aware candles) → converts UTC to
+      US Eastern via DST-safe :func:`compute_et_bar_arrays`.
+    * ``False`` (naive ET wall-clock timestamps stored verbatim as epoch ns) →
+      computes the 21:00 roll and minute-of-day directly without an extra
+      UTC→ET shift.
     """
+    ts = bars.timestamps
+    if ts.size == 0:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int32)
+    ts_s = ts.astype(np.int64) // 1_000_000_000
+    if getattr(bars, "tz_aware", True):
+        arr = compute_et_bar_arrays(ts_s)
+        return arr.trade_date_ints, (arr.et_tod_sec // 60).astype(np.int32, copy=False)
+    cal_day = ts_s // 86_400
+    tod_sec = ts_s - cal_day * 86_400
+    td_ints = cal_day + (tod_sec >= OVERNIGHT_OPEN_SEC).astype(np.int64)
+    return td_ints, (tod_sec // 60).astype(np.int32, copy=False)
+
+
+def trade_date_ints_np(bars: Bars) -> np.ndarray:
+    """Return canonical 21:00 ET ``trade_date`` ints (days since 1970-01-01)."""
+    return _et_trade_days_and_tod_min(bars)[0]
+
+
+def tod_key(c: Candle) -> TodKey | None:
+    """Return ET wall-clock ``(hour, minute)`` for ``c`` or ``None`` if unparsable."""
     try:
-        return (int(c.date.hour), int(c.date.minute))
+        et_dt = _to_et_wall(c.date)
+        return (int(et_dt.hour), int(et_dt.minute))
     except Exception:  # noqa: BLE001
         return None
 
 
 def tod_key_np(bars: Bars) -> np.ndarray:
-    """Vectorised ``(hour, minute)`` packed as ``hour * 60 + minute``.
+    """Vectorised ET ``hour * 60 + minute`` in ``[0, 1440)``.
 
-    Returns a ``(n,)`` int32 array where each value is in ``[0, 1440)``.
-    Compatible with ``tod_key(c)``: the (h, m) tuple equals
-    ``(v // 60, v % 60)``. Compact integer keys make
-    ``np.add.at`` / ``np.bincount`` bucketing trivial.
+    Matches :func:`tod_key` bit-for-bit for both tz-aware and naive candles.
     """
-    ts = bars.timestamps
-    if ts.size == 0:
-        return np.empty(0, dtype=np.int32)
-    ns = ts.astype("int64")
-    return ((ns // 60_000_000_000) % 1440).astype(np.int32, copy=False)
+    return _et_trade_days_and_tod_min(bars)[1]
 
 
 # --- Session grouping -------------------------------------------------------
@@ -79,17 +105,11 @@ def tod_key_np(bars: Bars) -> np.ndarray:
 def session_groups(
     candles: Sequence[Candle], *, regular_only: bool = True,
 ) -> list[list[int]]:
-    """Group candle indices by calendar trading day.
+    """Group candle indices by canonical ET ``trade_date`` (21:00 ET roll).
 
-    Returns a list of per-session lists of indices. Sessions are
-    detected by ``c.date.date()`` (so any timestamps that share a
-    wall-clock date go in the same bucket). The result preserves
-    the order of ``candles``.
-
-    ``regular_only=True`` (default) skips bars whose ``session``
-    attribute is not ``"regular"`` and gap fillers entirely. The
-    skipped bars do NOT split a session in two — only the date
-    boundary does — they are simply omitted from the bucket.
+    Returns a list of per-session lists of indices preserving input order.
+    ``regular_only=True`` (default) skips bars whose ``session`` attribute
+    is not ``"regular"`` and gap fillers entirely.
     """
     out: list[list[int]] = []
     cur_day = None
@@ -100,7 +120,7 @@ def session_groups(
         if regular_only and getattr(c, "session", "regular") != "regular":
             continue
         try:
-            day = c.date.date()
+            day = trade_date(c.date)
         except Exception:  # noqa: BLE001
             continue
         if day != cur_day:
@@ -114,12 +134,7 @@ def session_groups(
 def session_groups_np(
     bars: Bars, *, regular_only: bool = True,
 ) -> list[np.ndarray]:
-    """Vectorised :func:`session_groups`.
-
-    Returns a list of int64 ndarrays of admitted indices, one per
-    calendar day, preserving input order. Equivalent (modulo
-    ndarray-vs-list) to ``session_groups(bars.candles, ...)``.
-    """
+    """Vectorised :func:`session_groups` using canonical 21:00 ET ``trade_date``."""
     n = len(bars)
     if n == 0:
         return []
@@ -130,7 +145,7 @@ def session_groups_np(
         admit = (sess != "gap")
     if not admit.any():
         return []
-    days = bars.timestamps.astype("datetime64[D]").astype("int64")
+    days = trade_date_ints_np(bars)
     idx_all = np.arange(n, dtype=np.int64)
     keep_idx = idx_all[admit]
     keep_days = days[admit]
@@ -202,24 +217,41 @@ def session_filter_predicate(filter_mode: str):
     pass ``filter_mode``.
 
     - ``"regular_only"``: only ``session == "regular"``.
-    - ``"regular_plus_premarket"``: regular OR ``"pre"``.
-    - ``"extended"``: regular OR pre OR post.
+    - ``"regular_plus_premarket"``: ``"regular"`` OR (``"extended"`` AND ET
+      wall clock in ``[04:00, 09:30)``).
+    - ``"extended"``: ``"regular"`` OR ``"extended"``.
 
     Gap fillers (``is_gap=True``) are always rejected.
     Unknown filter values fall back to ``regular_only`` (safe default).
     """
     if filter_mode == "extended":
-        admitted = ("regular", "pre", "post", "extended")
-    elif filter_mode == "regular_plus_premarket":
-        admitted = ("regular", "pre")
-    else:
-        admitted = ("regular",)
+        def _pred_ext(c: Candle) -> bool:
+            if getattr(c, "is_gap", False):
+                return False
+            return getattr(c, "session", "regular") in ("regular", "extended")
+        return _pred_ext
 
-    def _pred(c: Candle) -> bool:
+    if filter_mode == "regular_plus_premarket":
+        def _pred_reg_pre(c: Candle) -> bool:
+            if getattr(c, "is_gap", False):
+                return False
+            sess = getattr(c, "session", "regular")
+            if sess == "regular":
+                return True
+            if sess != "extended":
+                return False
+            try:
+                et_dt = _to_et_wall(c.date)
+                return is_legacy_premarket_window(et_dt.hour, et_dt.minute)
+            except Exception:  # noqa: BLE001
+                return False
+        return _pred_reg_pre
+
+    def _pred_reg(c: Candle) -> bool:
         if getattr(c, "is_gap", False):
             return False
-        return getattr(c, "session", "regular") in admitted
-    return _pred
+        return getattr(c, "session", "regular") == "regular"
+    return _pred_reg
 
 
 def session_filter_mask_np(bars: Bars, filter_mode: str) -> np.ndarray:
@@ -232,10 +264,9 @@ def session_filter_mask_np(bars: Bars, filter_mode: str) -> np.ndarray:
     if sess.size == 0:
         return np.zeros(0, dtype=bool)
     if filter_mode == "extended":
-        return (
-            (sess == "regular") | (sess == "pre")
-            | (sess == "post") | (sess == "extended")
-        )
+        return (sess == "regular") | (sess == "extended")
     if filter_mode == "regular_plus_premarket":
-        return (sess == "regular") | (sess == "pre")
+        tod_min = tod_key_np(bars)
+        pre_window = (tod_min >= PRE_OPEN_MIN) & (tod_min < RTH_OPEN_MIN)
+        return (sess == "regular") | ((sess == "extended") & pre_window)
     return (sess == "regular")

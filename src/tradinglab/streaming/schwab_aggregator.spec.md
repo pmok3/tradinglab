@@ -1,6 +1,6 @@
 # streaming/schwab_aggregator.py - Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Pure Schwab field decoding and provisional 1-minute aggregation. LEVELONE
@@ -49,14 +49,17 @@ prove true minute OHLC. CHART_EQUITY is authoritative by timestamp.
   Price/volume-only deltas after a backwards timestamp remain ineligible
   until a forward timestamp arrives; they cannot reuse the newer emission
   watermark as if it were the wire timestamp.
-- Trade time must be weekday 04:00-20:00 ET for US equity
+- Trade time must fall inside active 23/5 U.S. equity hours (Sun 21:00 –
+  Fri 20:00 ET, excluding the 20:00–21:00 daily pause and weekends) for
   provisional bars. Holidays need no speculative clock calendar: no feed
   event means no bar on a holiday, weekend, disconnect or quiet minute.
 - Cumulative volume uses a persistent baseline across adjacent observed
-  minutes. First cumulative is baseline (zero known delta). Later nonnegative
-  deltas accumulate; same-day backwards totals do not lower the baseline
-  or double-count recovered volume. Day changes and multi-minute gaps
-  rebaseline rather than attribute unseen trading to the latest minute.
+  minutes, including across calendar midnight (`23:59 → 00:00 ET`) within
+  the same `trade_date`. First cumulative is baseline (zero known delta).
+  Later nonnegative deltas accumulate; same-day backwards totals do not lower
+  the baseline or double-count recovered volume. Canonical 21:00 ET
+  `trade_date` changes and multi-minute gaps rebaseline rather than attribute
+  unseen trading to the latest minute.
 - Missing cumulative volume at a reset stays unknown until a new report;
   it is never treated as zero cumulative or inherited across sessions.
 - Missing ET timezone support rejects bars instead of misclassifying UTC

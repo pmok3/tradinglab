@@ -44,11 +44,14 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from ..core.session_calendar import (
-    POST_CLOSE_MIN,
-    PRE_OPEN_MIN,
-    RTH_CLOSE_MIN,
-    RTH_OPEN_MIN,
-    classify_session,
+    OVERNIGHT_OPEN_TIME,
+    POST_CLOSE_TIME,
+    RTH_CLOSE_TIME,
+    RTH_OPEN_TIME,
+    is_daily_pause,
+    is_post_close_window,
+    is_pre_open_window,
+    trade_date,
 )
 from ..core.timezones import ET
 from ..models import Candle
@@ -73,43 +76,55 @@ def supported_intervals() -> tuple[str, ...]:
     return tuple(_SUPPORTED_INTERVALS.keys())
 
 
-_SEGMENTS = {
-    "pre": (PRE_OPEN_MIN, RTH_OPEN_MIN),
-    "regular": (RTH_OPEN_MIN, RTH_CLOSE_MIN),
-    "post": (RTH_CLOSE_MIN, POST_CLOSE_MIN),
-}
+def _normalize_et(stamp: datetime) -> datetime:
+    if stamp.tzinfo is not None:
+        if ET is None:
+            raise ValueError("Exchange timezone unavailable")
+        return stamp.astimezone(ET)
+    return stamp
+
+
+def _segment_bounds(stamp: datetime) -> tuple[datetime, datetime]:
+    """Return TradingView-matched 23/5 segment ``(anchor, end)`` for ET ``stamp``.
+
+    Three non-overlapping segments per canonical ``trade_date``:
+    * pre-open extended: ``[21:00 (td - 1), 09:30 (td))`` across midnight
+    * regular: ``[09:30 (td), 16:00 (td))``
+    * post-close extended: ``[16:00 (td), 20:00 (td))``
+    """
+    tz = stamp.tzinfo
+    td = trade_date(stamp)
+    if is_pre_open_window(stamp.hour, stamp.minute):
+        anchor = datetime.combine(td - timedelta(days=1), OVERNIGHT_OPEN_TIME, tzinfo=tz)
+        end = datetime.combine(td, RTH_OPEN_TIME, tzinfo=tz)
+        return anchor, end
+    if is_post_close_window(stamp.hour, stamp.minute):
+        anchor = datetime.combine(td, RTH_CLOSE_TIME, tzinfo=tz)
+        end = datetime.combine(td, POST_CLOSE_TIME, tzinfo=tz)
+        return anchor, end
+    anchor = datetime.combine(td, RTH_OPEN_TIME, tzinfo=tz)
+    end = datetime.combine(td, RTH_CLOSE_TIME, tzinfo=tz)
+    return anchor, end
 
 
 def session_anchor(candle: Candle) -> datetime:
-    """Exchange-local start of the candle's date/session segment."""
-    start, _end = _SEGMENTS[candle.session]
-    stamp = candle.date
-    if stamp.tzinfo is not None:
-        if ET is None:
-            raise ValueError("Exchange timezone unavailable")
-        stamp = stamp.astimezone(ET)
-    hour, minute = divmod(start, 60)
-    return stamp.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    """Exchange-local start of the candle's 23/5 session segment."""
+    stamp = _normalize_et(candle.date)
+    if is_daily_pause(stamp.hour, stamp.minute):
+        raise ValueError("Timestamp is outside the active 23/5 US equity session")
+    return _segment_bounds(stamp)[0]
 
 
 def equity_bucket_bounds(stamp: datetime, interval: str) -> tuple[datetime, datetime]:
-    """Session-anchored, session-clipped US equity bucket [start, end)."""
-    if stamp.tzinfo is not None:
-        if ET is None:
-            raise ValueError("Exchange timezone unavailable")
-        stamp = stamp.astimezone(ET)
-    minute = stamp.hour * 60 + stamp.minute
-    if not PRE_OPEN_MIN <= minute < POST_CLOSE_MIN:
-        raise ValueError("Timestamp is outside the US equity extended session")
-    session = classify_session(stamp.hour, stamp.minute)
-    anchor = session_anchor(Candle(stamp, 0, 0, 0, 0, 0, session))
+    """Session-anchored, session-clipped 23/5 US equity bucket ``[start, end)``."""
+    stamp = _normalize_et(stamp)
+    if is_daily_pause(stamp.hour, stamp.minute) or trade_date(stamp).weekday() >= 5:
+        raise ValueError("Timestamp is outside the active 23/5 US equity session")
+    anchor, seg_end = _segment_bounds(stamp)
     width = _SUPPORTED_INTERVALS[interval]
     offset = int((stamp - anchor).total_seconds() // 60) // width * width
     start = anchor + timedelta(minutes=offset)
-    _open, close = _SEGMENTS[session]
-    hour, minute = divmod(close, 60)
-    end = stamp.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    return start, min(start + timedelta(minutes=width), end)
+    return start, min(start + timedelta(minutes=width), seg_end)
 
 
 @dataclass(frozen=True)

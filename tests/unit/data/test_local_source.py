@@ -210,9 +210,10 @@ class TestReadCandlesStrict:
         assert all(c.date.tzinfo is not None for c in candles)
 
     def test_session_classification_intraday(self, tmp_path: Path) -> None:
-        # 09:30 ET → "regular" session, 04:00 → "pre", 16:30 → "post"
+        # 09:30 ET → "regular" session; 21:00 / 04:00 / 16:30 → "extended"
         body = (
             "timestamp,open,high,low,close,volume\n"
+            "2024-03-14T21:00:00-04:00,1,2,1,1.5,100\n"
             "2024-03-15T04:00:00-04:00,1,2,1,1.5,100\n"
             "2024-03-15T09:30:00-04:00,1,2,1,1.5,100\n"
             "2024-03-15T16:30:00-04:00,1,2,1,1.5,100\n"
@@ -220,7 +221,7 @@ class TestReadCandlesStrict:
         p = _write(tmp_path / "AAPL_5m.csv", body)
         candles = _read_candles_strict(p, interval="5m")
         sessions = [c.session for c in candles]
-        assert sessions == ["pre", "regular", "post"]
+        assert sessions == ["extended", "extended", "regular", "extended"]
 
     def test_daily_interval_sets_regular_session(self, tmp_path: Path) -> None:
         body = (

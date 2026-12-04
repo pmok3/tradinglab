@@ -1104,19 +1104,23 @@ class SandboxController(EventsControllerMixin):
         """Ticks needed to land on the LAST master-clock bar of ``day``.
 
         Zero when the clock already sits on that bar. Counts only bars
-        whose UTC session date matches ``day``, so it stops at the day
-        boundary even in free-mode (unbounded, multi-day) timelines.
+        whose canonical 21:00 ET ``trade_date`` matches ``day``, so it
+        stops at the session boundary even in free-mode (unbounded,
+        multi-day) 23/5 timelines.
         """
         if self.engine is None:
             return 0
+        from ..core.session_calendar import trade_date as _et_trade_date
+
         clock = self.engine.clock
         timeline = clock.timeline
         n = int(timeline.shape[0])
         count = 0
         i = int(clock.index) + 1
         while i < n:
-            d = _dt.datetime.fromtimestamp(
-                int(timeline[i]), tz=_dt.timezone.utc).date()
+            d = _et_trade_date(
+                _dt.datetime.fromtimestamp(int(timeline[i]), tz=_dt.timezone.utc)
+            )
             if d != day:
                 break
             count += 1
@@ -1251,6 +1255,103 @@ class SandboxController(EventsControllerMixin):
             positions_flattened=flattened,
             day_changed=day_changed,
             exhausted=not crossed,
+        )
+
+    def skip_to_rth_open(self) -> SkipDayOutcome:
+        """Fast-forward from overnight/pre-open extended hours to 09:30 ET RTH open.
+
+        Steps bar-by-bar within the current 21:00 ET ``trade_date`` until the
+        first regular-session bar (``09:30 <= ET < 16:00``) is reached, with
+        intermediate redraws suppressed (``_defer_render``). Every engine fill,
+        trigger, and MAE/MFE update still executes identically to manual
+        stepping, and the loop **stops early immediately** if a position closes
+        and produces a new :class:`PostTradeReview` (preserving mandatory
+        journaling on the exact closing bar).
+
+        If the clock is already at or past ``09:30 ET`` on the current
+        ``trade_date`` (or no regular bar remains on this ``trade_date``),
+        returns a clean no-op :class:`SkipDayOutcome(bars_advanced=0)`.
+        """
+        if not self.active or self.engine is None:
+            return SkipDayOutcome(exhausted=True)
+
+        if self.engine.clock.index < 0:
+            advanced = 1 if self.next_bar() else 0
+            return SkipDayOutcome(
+                bars_advanced=advanced, exhausted=advanced == 0,
+            )
+
+        from ..core.session_calendar import RTH_CLOSE_TIME, RTH_OPEN_TIME
+        from ..core.session_calendar import trade_date as _et_trade_date
+        from ..core.timezones import to_et
+
+        start_day = self.current_session_date()
+        cur_ts = self.clock_ts()
+        if start_day is None or cur_ts is None:
+            return SkipDayOutcome(exhausted=False)
+
+        # Already at/past 09:30 ET on this trade_date (i.e. NOT in the
+        # 21:00–09:29 overnight/pre-open window) -> no-op.
+        cur_et_time = to_et(int(cur_ts)).time()
+        if RTH_OPEN_TIME <= cur_et_time < _dt.time(21, 0):
+            return SkipDayOutcome(bars_advanced=0, exhausted=False)
+
+        # Locate the first remaining RTH bar on ``start_day``.
+        clock = self.engine.clock
+        timeline = clock.timeline
+        n = int(timeline.shape[0])
+        target_idx = -1
+        for i in range(int(clock.index) + 1, n):
+            ts_i = int(timeline[i])
+            et_dt = to_et(ts_i)
+            if _et_trade_date(et_dt) != start_day:
+                break
+            if RTH_OPEN_TIME <= et_dt.time() < RTH_CLOSE_TIME:
+                target_idx = i
+                break
+
+        if target_idx < 0:
+            return SkipDayOutcome(bars_advanced=0, exhausted=False)
+
+        steps = target_idx - int(clock.index)
+        bars = 0
+        prev_defer = self._defer_render
+        self._defer_render = True
+        self._pending_day_changed = False
+        try:
+            for _ in range(steps):
+                pre_posts = len(self.engine.post_trades)
+                if not self.next_bar():
+                    break
+                bars += 1
+                if len(self.engine.post_trades) > pre_posts:
+                    # A trade closed during overnight/pre-open — stop early
+                    # so the chart & review stay anchored on the exit bar.
+                    break
+        finally:
+            self._defer_render = prev_defer
+
+        if bars and self.focus_symbol:
+            self._install_focus_for_display(self.focus_symbol)
+        self._pending_day_changed = False
+        if bars:
+            try:
+                refresh = getattr(self.app, "_refresh_watchlist_for_sandbox", None)
+                if refresh is not None:
+                    refresh()
+            except Exception:  # noqa: BLE001
+                pass
+
+        panel = getattr(self.app, "_sandbox_panel", None)
+        if panel is not None:
+            with _silent_tcl():
+                panel.refresh()
+
+        return SkipDayOutcome(
+            bars_advanced=bars,
+            positions_flattened=0,
+            day_changed=False,
+            exhausted=False,
         )
 
     def set_focus(self, symbol: str) -> None:
@@ -1607,18 +1708,21 @@ class SandboxController(EventsControllerMixin):
         self.daily_full_by_symbol[symbol] = list(daily_candles)
 
     def current_session_date(self) -> _dt.date | None:
-        """Return the *date* of the master clock's current bar (UTC).
+        """Return the canonical 21:00 ET ``trade_date`` of the master clock's current bar.
 
-        Used to gate which daily bars are visible: bars with a
-        session date strictly less than this one are completed
-        history; the bar matching this date (if any) is the
-        in-progress session and is **not** shown on the daily chart.
+        Matches ``backtest.heatmap.session_date_of`` and
+        ``LiveHeatmapContext.current_session_date()`` so daily-bar
+        visibility, watch notes, day-groups, and heatmap snapshots all
+        agree across both RTH and 23/5 extended-hours sessions.
         """
         ts = self.clock_ts()
         if ts is None:
             return None
-        return _dt.datetime.fromtimestamp(
-            int(ts), tz=_dt.timezone.utc).date()
+        from ..core.session_calendar import trade_date as _et_trade_date
+
+        return _et_trade_date(
+            _dt.datetime.fromtimestamp(int(ts), tz=_dt.timezone.utc)
+        )
 
     def current_day_note(self) -> str:
         """Return the watch note for the current replay session day.
@@ -1729,10 +1833,18 @@ class SandboxController(EventsControllerMixin):
         timeline = self.engine.clock.timeline
         if timeline is None or len(timeline) == 0:
             return
-        target_ts = int(_dt.datetime.combine(
-            self.session_date, _dt.time(0, 0),
-            tzinfo=_dt.timezone.utc).timestamp())
-        # First index whose ts >= start-of-session-day (UTC midnight).
+        from ..core.timezones import get_et
+
+        # 23/5 session for ``self.session_date`` opens at (session_date - 1d) 21:00 ET
+        # (Sunday 21:00 ET for Monday). For RTH-only timelines, this timestamp sits
+        # cleanly between the prior day's 16:00 close and ``session_date``'s 09:30 open.
+        open_et = _dt.datetime.combine(
+            self.session_date - _dt.timedelta(days=1),
+            _dt.time(21, 0),
+            tzinfo=get_et(),
+        )
+        target_ts = int(open_et.timestamp())
+        # First index whose ts >= start of session_date's 23/5 trading day.
         target_idx = int(_np.searchsorted(timeline, target_ts, side="left"))
         if target_idx <= 0 or target_idx >= len(timeline):
             return

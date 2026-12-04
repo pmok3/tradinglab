@@ -1,6 +1,6 @@
 # indicators/sessions.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 Shared helpers for session-aware indicators (VWAP, Anchored VWAP,
 Relative Volume). One place for DST / half-days / missing-bars / gap
@@ -26,11 +26,14 @@ return NumPy arrays. Semantics match the list-based helpers for the
 app's normal exchange-local naive candle timestamps; `Bars` converts
 tz-aware datetimes to naive UTC before these helpers see them.
 
-- `tod_key_np(bars) -> np.ndarray[int32]` — per-bar `hour*60 + minute`
-  in exchange-local wall clock.
+- `trade_date_ints_np(bars) -> np.ndarray[int64]` — canonical 21:00 ET
+  `trade_date` day ints (days since 1970-01-01), honouring `bars.tz_aware`
+  (DST-safe UTC→ET projection for tz-aware candles; direct 21:00 roll for
+  naive ET wall-clock candles).
+- `tod_key_np(bars) -> np.ndarray[int32]` — per-bar ET `hour*60 + minute`
+  in `[0, 1440)`, matching `tod_key(c)` for both tz-aware and naive bars.
 - `session_groups_np(bars, *, regular_only=True) -> List[np.ndarray]`
-  — per-day index groupings of `bars`. Each entry is an `int64`
-  index array.
+  — per-`trade_date` index groupings of `bars` (21:00 ET rollover).
 - `is_intraday_np(bars) -> bool` — median-delta heuristic over the
   first ~30 non-gap timestamps; `< 23h` ⇒ intraday.
 - `session_filter_mask_np(bars, filter_mode) -> np.ndarray[bool]` —
@@ -39,19 +42,20 @@ tz-aware datetimes to naive UTC before these helpers see them.
 
 ### `session_groups(candles, *, regular_only=True) -> List[List[int]]`
 
-Group candle indices by calendar trading day, in original order.
+Group candle indices by canonical ET `trade_date` (21:00 ET rollover), in
+original order.
 
 * `regular_only=True` (default) skips bars whose `session` is not
   `"regular"` and any bar with `is_gap=True`. Skipped bars do NOT
-  start a new session — only the calendar date boundary does.
+  start a new session — only the `trade_date` boundary does.
 * Indices into the original `candles` sequence are preserved.
 
 ### `tod_key(c) -> Optional[TodKey]`
 
-`(hour, minute)` for a candle's exchange-local wall clock. Used to
-compare bars across sessions by time-of-day rather than positional
-ordinal (correct under half-day sessions, missing bars, DST).
-Returns `None` for unparsable `date`.
+ET `(hour, minute)` for a candle's timestamp (converts tz-aware to ET via
+`core.session_calendar._to_et_wall`). Used to compare bars across sessions
+by time-of-day rather than positional ordinal. Returns `None` for unparsable
+`date`.
 
 ### `is_intraday(candles) -> bool`
 
@@ -60,14 +64,15 @@ when median spacing `< 23h`.
 
 ### `session_filter_predicate(filter_mode) -> Callable[[Candle], bool]`
 
-Predicate that admits:
+Predicate that admits (binary `"regular"` / `"extended"` session model):
 
 * `"regular_only"` — only `session == "regular"`
-* `"regular_plus_premarket"` — regular OR `"pre"`
-* `"extended"` — regular OR pre OR post OR `"extended"`
+* `"regular_plus_premarket"` — `"regular"` OR (`"extended"` AND ET wall
+  clock in `[04:00, 09:30)`, derived from timestamp)
+* `"extended"` — `"regular"` OR `"extended"`
 
-Gap fillers (`is_gap=True`) always rejected. Unknown filter values
-fall back to `"regular_only"`.
+Gap fillers (`is_gap=True`) and retired legacy tags are rejected. Unknown
+filter values fall back to `"regular_only"`.
 
 ## Timezone convention
 

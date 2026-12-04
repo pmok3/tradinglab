@@ -735,16 +735,53 @@ class TestLifecycle:
         s3 = ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts3)}, ts3)
         assert len(s3) == 1
 
-    def test_counter_rolls_over_at_date_boundary(self):
+    def test_counter_rolls_over_at_et_trade_date_boundary(self):
+        """Daily fire caps roll at canonical 21:00 ET trade_date — NOT at
+        ET midnight (00:00 ET) or UTC midnight (19:00 EST)."""
+        from tradinglab.core.timezones import get_et
+
+        et = get_et()
         ev, *_ = _build()
         s = _strategy(max_per_symbol=1, block_on_open=False)
         ev.set_strategies([s])
         ev.arm(s.id)
-        ts1 = datetime(2024, 1, 15, 23, 50, tzinfo=timezone.utc)
-        ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts1)}, ts1)
-        ts2 = datetime(2024, 1, 16, 0, 5, tzinfo=timezone.utc)  # next UTC day
-        s2 = ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts2)}, ts2)
+        # Fire on Sunday 23:50 ET (Monday Dec 7 trade_date)
+        ts_sun_late = datetime(2026, 12, 6, 23, 50, tzinfo=et)
+        s1 = ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts_sun_late)}, ts_sun_late)
+        assert len(s1) == 1
+        # Monday 00:05 ET (crossed ET midnight) -> SAME trade_date -> blocked
+        ts_mon_early = datetime(2026, 12, 7, 0, 5, tzinfo=et)
+        assert ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts_mon_early)}, ts_mon_early) == []
+        # Monday 19:05 ET (crossed UTC midnight!) -> STILL Monday trade_date -> blocked
+        ts_mon_post = datetime(2026, 12, 7, 19, 5, tzinfo=et)
+        assert ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts_mon_post)}, ts_mon_post) == []
+        # Monday 21:00 ET -> Tuesday Dec 8 trade_date -> counters reset -> fires!
+        ts_tue_open = datetime(2026, 12, 7, 21, 0, tzinfo=et)
+        s2 = ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts_tue_open)}, ts_tue_open)
         assert len(s2) == 1
+
+    def test_midnight_wrapping_arm_window_gates_correctly(self):
+        from tradinglab.core.timezones import get_et
+
+        et = get_et()
+        ev, *_ = _build()
+        s = _strategy(
+            arm_window_start="21:00",
+            arm_window_end="03:30",
+            max_per_symbol=5,
+            block_on_open=False,
+        )
+        ev.set_strategies([s])
+        ev.arm(s.id)
+        # 21:30 ET -> inside overnight window
+        ts1 = datetime(2026, 12, 6, 21, 30, tzinfo=et)
+        assert len(ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts1)}, ts1)) == 1
+        # 02:00 ET -> inside overnight window
+        ts2 = datetime(2026, 12, 7, 2, 0, tzinfo=et)
+        assert len(ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts2)}, ts2)) == 1
+        # 12:00 ET -> outside overnight window
+        ts3 = datetime(2026, 12, 7, 12, 0, tzinfo=et)
+        assert ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts3)}, ts3) == []
 
     def test_close_unsubscribes_tracker(self):
         ev, tracker, *_ = _build()
