@@ -407,7 +407,7 @@ def test_discover_doc_files_returns_known_docs(monkeypatch, tmp_path):
     docs = tmp_path / "docs"
     docs.mkdir()
     (docs / "ONBOARDING.md").write_text("# Onboarding\n")
-    (docs / "chartstack.md").write_text("# ChartStack\n")
+    (docs / "WATCHLISTS.md").write_text("# Watchlists\n")
     (docs / "BUILDING_EXE.md").write_text("# Build\n")
     (docs / "PAINT_PIPELINE_REFACTOR.md").write_text("# Paint\n")
     (docs / "SPEC_INDEX.md").write_text("# Spec Index\n")
@@ -429,7 +429,7 @@ def test_discover_doc_files_returns_known_docs(monkeypatch, tmp_path):
     found = _discover_doc_files()
     names = [p.name for p in found]
     # Known order first, then unknowns alphabetically.
-    assert names[:2] == ["ONBOARDING.md", "chartstack.md"]
+    assert names[:2] == ["ONBOARDING.md", "WATCHLISTS.md"]
     assert "extra.md" in names
     assert "ignore.txt" not in names
     # Developer-only docs are filtered even when present on disk.
@@ -490,7 +490,7 @@ def test_hidden_docs_in_sync_with_pyinstaller_spec():
 
 def test_display_title_for_known_doc():
     assert _display_title_for(Path("ONBOARDING.md")) == "Getting Started"
-    assert _display_title_for(Path("chartstack.md")) == "ChartStack Guide"
+    assert _display_title_for(Path("WATCHLISTS.md")) == "Watchlists Guide"
 
 
 def test_display_title_for_unknown_doc_titleizes_filename():
@@ -577,10 +577,10 @@ def doc_paths(tmp_path, monkeypatch):
     docs.mkdir()
     onb = docs / "ONBOARDING.md"
     onb.write_text("# Onboarding\n\nLearn the basics.\n", encoding="utf-8")
-    cs = docs / "chartstack.md"
-    cs.write_text("# ChartStack\n\nMini-charts on the left.\n", encoding="utf-8")
     wl = docs / "WATCHLISTS.md"
     wl.write_text("# Watchlists\n\nGroup your tickers.\n", encoding="utf-8")
+    st = docs / "STRATEGY_TESTER.md"
+    st.write_text("# Strategy Tester\n\nBacktest your rules.\n", encoding="utf-8")
 
     class _FakeResources:
         @staticmethod
@@ -590,16 +590,16 @@ def doc_paths(tmp_path, monkeypatch):
     import tradinglab
     monkeypatch.setattr(tradinglab, "_resources", _FakeResources,
                         raising=False)
-    return {"onboarding": onb, "chartstack": cs, "watchlists": wl}
+    return {"onboarding": onb, "watchlists": wl, "strategy": st}
 
 
 def test_dialog_opens_with_initial_path(stub_root, doc_paths):
     from tradinglab.gui.doc_viewer import DocViewerDialog
-    dlg = DocViewerDialog(stub_root, initial_path=doc_paths["chartstack"])
+    dlg = DocViewerDialog(stub_root, initial_path=doc_paths["watchlists"])
     try:
-        assert dlg._current_path == doc_paths["chartstack"]
+        assert dlg._current_path == doc_paths["watchlists"]
         body = dlg._text.get("1.0", "end")
-        assert "ChartStack" in body
+        assert "Watchlists" in body
     finally:
         dlg.destroy()
 
@@ -621,8 +621,8 @@ def test_sidebar_populates_with_discovered_docs(stub_root, doc_paths):
     try:
         items = [dlg._sidebar.get(i) for i in range(dlg._sidebar.size())]
         assert "Getting Started" in items
-        assert "ChartStack Guide" in items
         assert "Watchlists Guide" in items
+        assert "Strategy Tester Guide" in items
         # The developer-only build guide must never appear in-app.
         assert "Building the .exe" not in items
     finally:
@@ -633,14 +633,14 @@ def test_sidebar_select_switches_doc(stub_root, doc_paths):
     from tradinglab.gui.doc_viewer import DocViewerDialog
     dlg = DocViewerDialog(stub_root, initial_path=doc_paths["onboarding"])
     try:
-        # Find ChartStack row index.
+        # Find Watchlists row index.
         items = [dlg._sidebar.get(i) for i in range(dlg._sidebar.size())]
-        cs_idx = items.index("ChartStack Guide")
+        wl_idx = items.index("Watchlists Guide")
         dlg._sidebar.selection_clear(0, "end")
-        dlg._sidebar.selection_set(cs_idx)
+        dlg._sidebar.selection_set(wl_idx)
         dlg._on_sidebar_select()
-        assert dlg._current_path == doc_paths["chartstack"]
-        assert "ChartStack" in dlg._text.get("1.0", "end")
+        assert dlg._current_path == doc_paths["watchlists"]
+        assert "Watchlists" in dlg._text.get("1.0", "end")
     finally:
         dlg.destroy()
 
@@ -649,10 +649,10 @@ def test_open_doc_viewer_is_singleton(stub_root, doc_paths):
     from tradinglab.gui.doc_viewer import open_doc_viewer
     dlg1 = open_doc_viewer(stub_root, doc_paths["onboarding"])
     try:
-        dlg2 = open_doc_viewer(stub_root, doc_paths["chartstack"])
+        dlg2 = open_doc_viewer(stub_root, doc_paths["watchlists"])
         assert dlg1 is dlg2
         # Second call also switches the doc.
-        assert dlg1._current_path == doc_paths["chartstack"]
+        assert dlg1._current_path == doc_paths["watchlists"]
     finally:
         if dlg1 is not None:
             dlg1.destroy()

@@ -325,69 +325,12 @@ class SandboxController(EventsControllerMixin):
     # :meth:`set_focus` top-up for feed-warmed symbols.
     _events_prefetch_requested: set[str] = field(default_factory=set)
 
-    # M5 (ChartStack lockstep): per-tick subscribers fired
-    # synchronously inside ``next_bar`` and ``cycle_to_next`` after
-    # the engine has advanced. The ChartStack panel registers one
-    # such callback so each card advances exactly one bar per
-    # ``next_bar`` call (the §5.3 "synchronous fan-out on Tk
-    # thread" guarantee). Subscribers receive no arguments — they
-    # read the controller's :attr:`visible_candles_by_symbol` map
-    # directly. Returns a ``release()`` callable for clean
-    # unregistration; cleared on ``end_session``.
-    _card_subscribers: list[Callable[[], None]] = field(default_factory=list)
-
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
 
     def is_active(self) -> bool:
         return bool(self.active)
-
-    def register_card_subscriber(
-        self,
-        callback: Callable[[], None],
-    ) -> Callable[[], None]:
-        """Register a per-tick card subscriber. Returns an unregister fn.
-
-        M5 ChartStack lockstep: every registered callback is fired
-        synchronously inside :meth:`next_bar` (and
-        :meth:`cycle_to_next`) after the engine has advanced and
-        per-symbol visible lists have been extended. Subscribers
-        are invoked on the Tk thread; they may safely mutate
-        Tk-side state (panel cache, redraw flags) but should
-        return promptly — the next bar's redraw is gated on all
-        subscribers completing.
-
-        The returned ``release()`` callable removes the
-        subscription idempotently. Exceptions raised by a
-        subscriber are caught (logged via the standard exception
-        path elsewhere) so one bad subscriber cannot block the
-        rest of the tick.
-        """
-        if not callable(callback):
-            raise TypeError("callback must be callable")
-        self._card_subscribers.append(callback)
-
-        def _release(_cb=callback, _self=self) -> None:
-            try:
-                _self._card_subscribers.remove(_cb)
-            except ValueError:
-                pass
-
-        return _release
-
-    def _fire_card_subscribers(self) -> None:
-        """Fire each registered card subscriber. Exception-safe.
-
-        Iterates a point-in-time snapshot so a subscriber that
-        unregisters itself mid-fire (e.g. on sandbox detach)
-        doesn't disturb the loop.
-        """
-        for cb in list(self._card_subscribers):
-            try:
-                cb()
-            except Exception:  # noqa: BLE001 - one bad subscriber must not block the rest
-                pass
 
     def set_post_trade_callback(
         self,
@@ -752,13 +695,6 @@ class SandboxController(EventsControllerMixin):
             return None
         result = self.result()
         self.active = False
-        # M5 ChartStack lockstep: fire one last subscriber pass so
-        # any registered card can observe the final
-        # ``active=False`` state (panel uses this to restore manual
-        # pin state + restart live streams) BEFORE we drop the
-        # subscription list.
-        self._fire_card_subscribers()
-        self._card_subscribers.clear()
         if self._memento is not None:
             self._memento.restore(self.app)
             self._memento = None
@@ -1160,10 +1096,6 @@ class SandboxController(EventsControllerMixin):
                 refresh_exits()
         except Exception:  # noqa: BLE001
             pass
-        # M5 ChartStack lockstep: fire registered card subscribers
-        # synchronously after the engine + every other subsystem has
-        # observed the new bar. Subscribers see fully-settled state.
-        self._fire_card_subscribers()
         return True
 
     # ---- fast-forward ----------------------------------------------------

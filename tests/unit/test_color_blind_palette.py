@@ -363,23 +363,14 @@ def test_volume_tod_overlay_colour_follows_live_palette(
     assert got == to_rgba("#123456", 0.7)
 
 
-def test_chartstack_direction_colour_follows_live_palette(
-        _live_sentinel_palette):
-    """ChartStack cards (SPY/QQQ/VXX) must mirror the main chart's
-    palette so a color-blind user gets Okabe-Ito candles there too."""
-    from tradinglab.gui.chartstack import render as csr
-    assert csr._direction_color(100.0, 105.0) == "#123456"  # bull → BULL
-    assert csr._direction_color(105.0, 100.0) == "#abcdef"  # bear → BEAR
-
-
-def test_setter_repaints_chartstack_and_watchlist():
-    """The setter must nudge the ChartStack cards (refresh_palette) and
-    the watchlist trees so every candle surface updates in lockstep."""
+def test_setter_repaints_watchlist():
+    """The setter must re-apply the theme so the watchlist trees update
+    in lockstep with the main chart."""
     start = APP_SRC.find("def set_use_colorblind_palette")
     end = APP_SRC.find("\n    def ", start + 1)
     body = APP_SRC[start:end] if end != -1 else APP_SRC[start:]
-    assert "refresh_palette" in body, (
-        "Setter must repaint the ChartStack cards on palette toggle")
+    assert "_apply_theme" in body, (
+        "Setter must re-apply theme so watchlist trees repaint on palette toggle")
 
 
 def test_rendering_module_does_not_cache_palette_values():

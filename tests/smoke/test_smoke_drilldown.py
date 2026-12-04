@@ -19,7 +19,6 @@ from tests.smoke.test_smoke_full import (
     check_d45_prepost_toggle_rescales_drilldown,
     check_d53_compare_off_during_drilldown_ylim,
     check_d60_drilldown_works_in_heikin_ashi_mode,
-    check_d72_chartstack_promote_preserves_view,
 )
 
 _CHECKS = [
@@ -31,7 +30,6 @@ _CHECKS = [
     check_d45_prepost_toggle_rescales_drilldown,
     check_d53_compare_off_during_drilldown_ylim,
     check_d60_drilldown_works_in_heikin_ashi_mode,
-    check_d72_chartstack_promote_preserves_view,
 ]
 
 

@@ -127,13 +127,6 @@ class TestBannerCopy:
     content so a future copy edit can't quietly delete the
     mention without a deliberate spec change."""
 
-    def test_banner_mentions_chartstack_hotkey(self):
-        from tradinglab.gui.banner import _BANNER_TEXT
-
-        # Existing call-out (kept after audit ``alt-h-discoverability``).
-        assert "Ctrl+\u0060" in _BANNER_TEXT or "Ctrl+`" in _BANNER_TEXT
-        assert "ChartStack" in _BANNER_TEXT
-
     def test_banner_mentions_alt_h_horizontal_line(self):
         # Audit ``alt-h-discoverability``: Ctrl+H must be advertised
         # in the first-run banner so new users discover the drawing

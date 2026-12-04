@@ -79,7 +79,7 @@ def test_start_subscribes_and_drain_returns_marshaled_events() -> None:
     assert ctrl.active
 
 
-def test_stop_unsubscribes_and_preserves_card_events() -> None:
+def test_stop_unsubscribes_and_clears_queued_events() -> None:
     ctrl = StreamController()
     stream = FakeStream()
     bars = [_bar(datetime(2024, 1, 2, 9, 30), close=10.0)]
@@ -95,15 +95,13 @@ def test_stop_unsubscribes_and_preserves_card_events() -> None:
     )
 
     token = ctrl.token
-    kept = (999, "card:1", "test-stream", "MSFT", "5m", "tick", _bar(datetime(2024, 1, 2, 9, 40)))
     ctrl._queue.put((token, "primary", "test-stream", "AMD", "5m", "tick", _bar(datetime(2024, 1, 2, 9, 35))))
-    ctrl._queue.put(kept)
 
     ctrl.stop()
 
     assert ctrl.active is False
     assert stream.unsubscribed == 1
-    assert ctrl.drain() == [kept]
+    assert ctrl.drain() == []
 
 
 def test_apply_tick_mutates_last_bar_and_invalidates_indicator_cache() -> None:

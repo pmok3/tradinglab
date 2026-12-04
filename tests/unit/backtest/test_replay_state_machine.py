@@ -383,69 +383,6 @@ class TestStartSessionHappyPath:
 # ---------------------------------------------------------------------------
 
 
-class TestCardSubscribers:
-    def test_register_returns_release_callable(self):
-        ctl, _, _ = _ctl_and_start()
-        calls = []
-        release = ctl.register_card_subscriber(lambda: calls.append("a"))
-        ctl._fire_card_subscribers()
-        assert calls == ["a"]
-        release()
-        ctl._fire_card_subscribers()
-        # Should not fire again after release.
-        assert calls == ["a"]
-
-    def test_release_is_idempotent(self):
-        ctl, _, _ = _ctl_and_start()
-        release = ctl.register_card_subscriber(lambda: None)
-        release()
-        # Second call should not raise.
-        release()
-
-    def test_register_rejects_non_callable(self):
-        ctl, _, _ = _ctl_and_start()
-        with pytest.raises(TypeError, match="callable"):
-            ctl.register_card_subscriber(42)  # type: ignore[arg-type]
-
-    def test_one_bad_subscriber_doesnt_block_others(self):
-        ctl, _, _ = _ctl_and_start()
-        calls: list[str] = []
-
-        def bad() -> None:
-            raise RuntimeError("boom")
-
-        ctl.register_card_subscriber(lambda: calls.append("before"))
-        ctl.register_card_subscriber(bad)
-        ctl.register_card_subscriber(lambda: calls.append("after"))
-        ctl._fire_card_subscribers()
-        assert calls == ["before", "after"]
-
-    def test_subscribers_fire_on_next_bar(self):
-        ctl, _, _ = _ctl_and_start()
-        ticks: list[int] = []
-        ctl.register_card_subscriber(lambda: ticks.append(1))
-        ctl.next_bar()
-        ctl.next_bar()
-        assert len(ticks) == 2
-
-    def test_end_session_fires_subscribers_one_last_time(self):
-        ctl, _, _ = _ctl_and_start()
-        observed_active: list[bool] = []
-        ctl.register_card_subscriber(
-            lambda: observed_active.append(ctl.is_active()))
-        ctl.end_session()
-        # Final pass observed active=False so cards can clean up.
-        assert observed_active and observed_active[-1] is False
-
-    def test_subscribers_cleared_after_end(self):
-        ctl, _, _ = _ctl_and_start()
-        calls: list[int] = []
-        ctl.register_card_subscriber(lambda: calls.append(1))
-        ctl.end_session()
-        # After end_session, the subscriber list is wiped.
-        assert ctl._card_subscribers == []
-
-
 # ---------------------------------------------------------------------------
 # 4. next_bar side effects
 # ---------------------------------------------------------------------------

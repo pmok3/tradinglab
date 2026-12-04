@@ -395,18 +395,6 @@ class SandboxMenuMixin:
             return
         self._show_sandbox_panel()
 
-        # M5 ChartStack lockstep: hand the running sandbox to the
-        # ChartStack panel so each card advances in step with the
-        # master clock. ``end_session`` self-detaches via the
-        # ``active=False`` final-tick contract; no explicit detach
-        # call is needed in ``_on_menu_sandbox_end``.
-        cs = getattr(self, "_chartstack", None)
-        if cs is not None:
-            try:
-                cs.attach_sandbox(self._sandbox)
-            except Exception:  # noqa: BLE001 - never let chartstack break sandbox start
-                pass
-
         # Strict-offline universe seal (sandbox-preload feature).
         # Captured AFTER ``self._sandbox`` is constructed so a failure
         # during session build doesn't leak universe state. Reference

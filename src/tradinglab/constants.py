@@ -930,10 +930,6 @@ GOLDEN_RATIO_INVERSE: float = 0.6180339887498949
 # Fraction of the main window the *chart* pane should occupy at every
 # launch. The remainder ``(1 - CHART_PANE_STARTUP_RATIO)`` goes to the
 # right-side notebook (Watchlist / Sandbox / Scanner / Entries / Exits).
-# When the ChartStack panel is enabled and
-# becomes the third (leftmost) pane, ``CHARTSTACK_PANE_STARTUP_WIDTH_PX``
-# is carved off the left of the window first, and the remaining width
-# is split between chart and notebook in the same chart:notebook ratio.
 #
 # Why the golden ratio: the chart is the user's primary focus, so it
 # claims the golden *major* section (~61.8 %) and the notebook the
@@ -952,45 +948,24 @@ GOLDEN_RATIO_INVERSE: float = 0.6180339887498949
 # during a session — it just won't persist across launches.
 CHART_PANE_STARTUP_RATIO: float = GOLDEN_RATIO_INVERSE
 
-#: Width in pixels reserved for the ChartStack card column when the
-#: 3-pane layout is active. Matches ``chartstack.card_width_px`` so
-#: the column is sized to comfortably show one card width.
-CHARTSTACK_PANE_STARTUP_WIDTH_PX: int = 220
-
 
 def compute_main_paned_sashes(
     main_w: int,
     *,
-    chartstack_visible: bool,
     notebook_min_px: int = 280,
     chart_min_px: int = 200,
     notebook_width_px: int | None = None,
 ) -> list[int]:
     """Compute cumulative sash x-positions for ``app._main_paned``.
 
-    Returns the list of sash positions in left-to-right cumulative
-    pixels (the format ``PanedWindow.sashpos(i, x)`` expects):
-
-    * 2-pane (CS off): ``[chart_w]``  — order: ``[chart | notebook]``
-    * 3-pane (CS on):  ``[cs_w, cs_w + chart_w]``  — order:
-      ``[chartstack | chart | notebook]``
-
-    **Invariant (the point of this helper):** the notebook column has
-    the *same absolute width* in both modes:
+    Returns ``[chart_w]`` in left-to-right cumulative pixels (the format
+    ``PanedWindow.sashpos(i, x)`` expects) for the 2-pane
+    ``[chart | notebook]`` layout:
 
     .. code-block:: text
 
         notebook_w = max(notebook_min_px,
-                         int(main_w * (1 - CHART_PANE_STARTUP_RATIO)))
-
-    Toggling ChartStack on/off therefore does NOT rebalance the
-    watchlist column — it only steals
-    ``CHARTSTACK_PANE_STARTUP_WIDTH_PX`` of pixels from the chart.
-    Previously the toggle path used a ``restore_sash`` default that
-    carved the notebook from the *remaining* width, which on the
-    first toggle-on shrank the chart by ~30 % and on subsequent
-    toggles surfaced whatever drift the user's prior drag had
-    persisted to ``geometry.json``. Both behaviours are now bypassed.
+                         main_w - int(main_w * CHART_PANE_STARTUP_RATIO))
 
     ``chart_min_px`` is a defensive floor: on absurdly narrow windows
     the helper sacrifices notebook width before chart width so the
@@ -1019,84 +994,10 @@ def compute_main_paned_sashes(
     else:
         notebook_w = max(notebook_min_px,
                          main_w - int(main_w * CHART_PANE_STARTUP_RATIO))
-    if chartstack_visible:
-        cs_w = CHARTSTACK_PANE_STARTUP_WIDTH_PX
-        chart_w = main_w - cs_w - notebook_w
-        if chart_w < chart_min_px:
-            chart_w = chart_min_px
-            notebook_w = max(0, main_w - cs_w - chart_w)
-        return [cs_w, cs_w + chart_w]
     chart_w = main_w - notebook_w
     if chart_w < chart_min_px:
         chart_w = chart_min_px
     return [chart_w]
-
-
-def compute_toggle_sashes(
-    main_w: int,
-    notebook_left_x: int,
-    *,
-    chartstack_visible: bool,
-    chartstack_w: int = CHARTSTACK_PANE_STARTUP_WIDTH_PX,
-    chart_min_px: int = 200,
-) -> list[int]:
-    """Sash positions that PRESERVE the watchlist (notebook) column.
-
-    Unlike :func:`compute_main_paned_sashes` (which derives the
-    notebook width from a *ratio* of ``main_w`` and is used at
-    startup, where there is no prior layout to honour), this helper
-    is used by the **ChartStack toggle** path. It takes the
-    chart|notebook boundary captured *before* the toggle and holds it
-    fixed, so the watchlist does not move — only the chart pane
-    resizes to absorb (or release) the ChartStack column on the left.
-
-    Audit ``chartstack-toggle-preserves-notebook``. The previous
-    toggle path recomputed the layout from a *stale*
-    ``_initial_geometry`` width; on a window that had been resized /
-    maximised since launch the resulting sash positions left the
-    notebook filling ~half the screen. The fix is to (a) read the
-    live paned width and (b) preserve the measured boundary verbatim
-    — both of which this helper assumes its caller has done.
-
-    Parameters
-    ----------
-    main_w
-        The **live** paned width in pixels (``paned.winfo_width()``),
-        used only to cap the boundary so the notebook can't be pushed
-        off the right edge. ``0`` (widget not yet realised) disables
-        the cap.
-    notebook_left_x
-        The absolute x-pixel of the chart|notebook sash captured
-        before the toggle (``paned.sashpos(0)`` in 2-pane mode or
-        ``paned.sashpos(1)`` in 3-pane mode).
-    chartstack_visible
-        The target state *after* the toggle. ``True`` → 3-pane
-        (ChartStack shown); ``False`` → 2-pane (ChartStack hidden).
-
-    Returns
-    -------
-    * 3-pane (CS on):  ``[chartstack_w, notebook_left_x]`` — chartstack
-      spans ``[0, chartstack_w]``, chart ``[chartstack_w,
-      notebook_left_x]``, notebook ``[notebook_left_x, main_w]``.
-    * 2-pane (CS off): ``[notebook_left_x]`` — chart spans
-      ``[0, notebook_left_x]``, notebook ``[notebook_left_x, main_w]``.
-
-    Defensive: if holding the boundary would crush the chart below
-    ``chart_min_px``, the boundary is nudged right just enough to keep
-    the chart usable (the only case the watchlist gives up width).
-    """
-    boundary = int(notebook_left_x)
-    if chartstack_visible:
-        # Chart spans [chartstack_w, boundary] — keep it usable.
-        boundary = max(boundary, int(chartstack_w) + int(chart_min_px))
-    else:
-        # Chart spans [0, boundary] — keep it usable.
-        boundary = max(boundary, int(chart_min_px))
-    if main_w and int(main_w) > 0:
-        boundary = min(boundary, int(main_w))
-    if chartstack_visible:
-        return [int(chartstack_w), int(boundary)]
-    return [int(boundary)]
 
 
 # Intervals that represent intraday aggregations. Pre-market / post-market

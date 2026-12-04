@@ -665,21 +665,6 @@ class TestDrainWorkerInbox:
         # The broken stash didn't stop the second event from firing.
         assert h.reference_calls == 1
 
-    def test_card_stash_dispatches_to_chartstack(self):
-        h = _InboxHarness()
-
-        class _CS:
-            def __init__(self):
-                self.calls: list[tuple] = []
-
-            def apply_card_stash(self, slot, tok, sym, bars):
-                self.calls.append((slot, tok, sym, bars))
-
-        h._chartstack = _CS()
-        h._worker_inbox.put(("card_stash", (2, 99, "AAPL", [1, 2, 3])))
-        h._drain_worker_inbox()
-        assert h._chartstack.calls == [(2, 99, "AAPL", [1, 2, 3])]
-
     def test_unknown_event_kind_is_ignored(self):
         h = _InboxHarness()
         h._worker_inbox.put(("not_a_real_kind", None))
@@ -833,46 +818,6 @@ class TestDrainStreamQueue:
         assert len(h.rollover_calls) == 1
         # Rollover path triggers _refresh_view_after_append.
         assert h.refresh_after_append_calls == ["primary"]
-
-    def test_card_stream_event_routes_to_chartstack(self):
-        h = _StreamHarness()
-
-        class _CS:
-            def __init__(self):
-                self.calls: list = []
-
-            def apply_stream_event(self, slot_index, token, kind, bar):
-                self.calls.append((slot_index, token, kind, bar))
-
-        h._chartstack = _CS()
-        h._stream_queue.put(_evt(99, "card:2", "yf", "AAPL", "5m", "tick", "barobj"))
-        h._drain_stream_queue()
-        # Card event routed; main tick path NOT invoked.
-        assert h._chartstack.calls == [(2, 99, "tick", "barobj")]
-        assert h.tick_calls == []
-
-    def test_card_event_with_bad_slot_index_is_dropped(self):
-        h = _StreamHarness()
-
-        class _CS:
-            def __init__(self):
-                self.calls: list = []
-
-            def apply_stream_event(self, *args):
-                self.calls.append(args)
-
-        h._chartstack = _CS()
-        h._stream_queue.put(_evt(1, "card:not_a_number", "yf", "X", "5m", "tick"))
-        h._drain_stream_queue()
-        # Malformed slot ⇒ dropped.
-        assert h._chartstack.calls == []
-
-    def test_card_event_with_no_chartstack_is_dropped(self):
-        h = _StreamHarness()
-        h._chartstack = None
-        h._stream_queue.put(_evt(1, "card:0", "yf", "X", "5m", "tick"))
-        # Must not raise.
-        h._drain_stream_queue()
 
     def test_rollover_with_empty_cache_falls_back_to_render(self):
         """If the cache misses for the symbol, the rollover path

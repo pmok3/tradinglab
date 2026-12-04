@@ -70,7 +70,6 @@ def _keyboard_shortcut_groups() -> list[tuple[str, list[tuple[str, str]]]]:
             ("Ctrl+,", "Open Settings"),
             ("Ctrl+L", "Open Watchlists"),
             ("Ctrl+R", "Reset chart view"),
-            ("Ctrl+`", "Toggle ChartStack mini-chart strip"),
             ("Ctrl+Shift+S", "Save chart snapshot (PNG)"),
             ("Escape", "Close modeless dialogs"),
         ]),
@@ -129,8 +128,6 @@ class HelpMenuMixin:
         # the nested cascade is themed automatically by ``apply_menu_theme``'s
         # recursion over the menubar.
         guides_menu = tk.Menu(m, tearoff=0)
-        guides_menu.add_command(label="ChartStack Guide…",
-                                command=self._on_help_chartstack_guide)
         guides_menu.add_command(label="Watchlists Guide…",
                                 command=self._on_help_watchlists_guide)
         guides_menu.add_command(label="Custom Indicators Guide…",
@@ -405,41 +402,6 @@ class HelpMenuMixin:
         except Exception:  # noqa: BLE001
             return
 
-    # ---- ChartStack guide ---------------------------------------------
-
-    def _on_help_chartstack_guide(self) -> None:
-        """Open the ChartStack tutorial in the in-app scrollable viewer.
-
-        Falls back to the OS-default app and then to a messagebox
-        preview when the bundled doc is missing or the viewer cannot
-        be constructed.
-        """
-        try:
-            from .. import _resources
-            target = _resources.resource_path("docs", "chartstack.md")
-        except Exception:  # noqa: BLE001
-            target = None
-        if target and os.path.exists(target):
-            try:
-                from .doc_viewer import open_doc_viewer
-                dlg = open_doc_viewer(self, target)
-            except Exception:  # noqa: BLE001
-                dlg = None
-            if dlg is not None:
-                return
-            if _open_in_default_app(target):
-                return
-        messagebox.showinfo(
-            "ChartStack Guide",
-            "ChartStack is the strip of mini-charts on the left of the "
-            "main window.\n\n"
-            "Enable it via Settings \u2192 ChartStack \u2192 Enabled, then "
-            "press Ctrl+\u0060 to show/hide. Each card supports four alert "
-            "tiers (amber / blue / red / yellow badge) \u2014 see the docs "
-            "for the full tutorial.",
-            parent=self,
-        )
-
     # ---- Watchlists guide ---------------------------------------------
 
     def _on_help_watchlists_guide(self) -> None:
@@ -473,8 +435,8 @@ class HelpMenuMixin:
     def _on_help_custom_indicators_guide(self) -> None:
         """Open the custom indicator authoring guide in the doc viewer.
 
-        Same fallback chain as the ChartStack guide: doc viewer →
-        OS-default app → messagebox summary.
+        Uses the standard fallback chain: doc viewer → OS-default app →
+        messagebox summary.
         """
         try:
             from .. import _resources

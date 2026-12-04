@@ -60,8 +60,7 @@ _BANNER_TEXT = (
     "Welcome to TradingLab. "
     "Use Help \u2192 Getting Started for a quick tour, "
     "or Settings to configure broker credentials. "
-    "Press Ctrl+\u0060 to toggle the ChartStack mini-chart strip, "
-    "or Ctrl+H to drop a horizontal line at the cursor price."
+    "Press Ctrl+H to drop a horizontal line at the cursor price."
 )
 
 

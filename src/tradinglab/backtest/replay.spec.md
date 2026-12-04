@@ -1,6 +1,6 @@
 # backtest/replay.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 > ⚠ **Tk-coupled module** — imports `tkinter`. The SOLE Tk-coupled
 > module in `backtest/`; must NEVER be auto-imported from
@@ -33,7 +33,6 @@ pre-sandbox app-state snapshot restored on `end_session`.
 - `log_decision(*, action, setup_tag, confidence, note="") -> DecisionRecord` — capture one explicit decision at the current clock/focus. Requires an active opted-in session, an action in `DECISION_ACTIONS`, a non-empty setup tag, and integer confidence 1–5.
 - `decisions_snapshot() -> List[DecisionRecord]` — defensive copy of manual captures.
 - `set_post_trade_callback(cb)` — register the post-trade review callback.
-- `register_card_subscriber(callback) -> Callable[[], None]` — M5 ChartStack lockstep: register a zero-arg callback fired synchronously inside `next_bar` / `cycle_to_next` after the engine has advanced and per-symbol visibles extended. Returns an idempotent `release()` callable. Exceptions are swallowed per subscriber. Cleared on `end_session` AFTER one final fire — subscribers can observe `is_active() == False` and self-detach.
 - `current_session_date() -> Optional[date]`.
 - `current_day_note() -> str` / `set_day_note(text)` — get / set the trader's free-text watch note for the current replay session day. Keyed by the UTC `current_session_date()`; `set_day_note` strips trailing whitespace and removes the entry when the result is empty; both no-op when there is no clock.
 - `current_day_ordinal() -> int` — blind-safe 1-based count of distinct session days visited so far (drives the panel's "Replay Day N" label without leaking the calendar date).
@@ -88,7 +87,6 @@ Frozen result record returned by `skip_to_next_day`. Fields: `bars_advanced` (ma
   - `_refresh_exits_for_sandbox()`
 
   All no-op in headless tests. Ordering: watchlist before scanner, then entries before exits. Scanner's `"watchlist"` row-action assumes the watchlist sub-tab is up-to-date; exits may rely on entry-side fills from the same tick. Any callback raising **must not** block the tick — wrapped in narrow try/except.
-- **M5 ChartStack lockstep fan-out**: `_card_subscribers` is a flat `List[Callable[[], None]]`. `register_card_subscriber` appends + returns an idempotent removal closure. `_fire_card_subscribers` runs at the *end* of `next_bar` (after `_refresh_*_for_sandbox`, after all engine + visible-list mutation) and one final time at the start of `end_session` (before `memento.restore`, with `self.active = False` so subscribers can detach cleanly). Iterates a `list(...)` snapshot. Each call wrapped in swallowing try/except. Subscribers receive no arguments — they read `visible_candles_by_symbol` directly. List fully cleared after the `end_session` final fire.
 
 ### display_intervals contract
 - User-selected list of viewable intraday timeframes (e.g. `("5m", "15m", "1h")`).

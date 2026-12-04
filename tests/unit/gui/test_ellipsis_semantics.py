@@ -65,7 +65,7 @@ def test_view_online_docs_has_no_ellipsis() -> None:
 
 
 # "Getting Started…" must end in an ellipsis (opens a doc viewer
-# Toplevel — same UX category as ChartStack Guide… and Documentation
+# Toplevel — same UX category as Watchlists Guide… and Documentation
 # Library… which already have the ellipsis).
 def test_getting_started_has_ellipsis() -> None:
     labels = _help_menu_labels()
@@ -74,7 +74,7 @@ def test_getting_started_has_ellipsis() -> None:
     assert has_dotted and not has_undotted, (
         "ellipsis-semantics regression: 'Getting Started' must end in an "
         "ellipsis — it opens the in-app doc viewer (same UX category as "
-        "ChartStack Guide… / Documentation Library…). Help-menu labels "
+        "Watchlists Guide… / Documentation Library…). Help-menu labels "
         f"currently: {labels}"
     )
 
@@ -84,7 +84,7 @@ def test_getting_started_has_ellipsis() -> None:
 DIALOG_BEARING_LABELS = (
     "About TradingLab\u2026",
     "Keyboard Shortcuts\u2026",
-    "ChartStack Guide\u2026",
+    "Watchlists Guide\u2026",
     "Documentation Library\u2026",
     "Export Diagnostic Bundle\u2026",
 )

@@ -361,17 +361,17 @@ def test_restore_sash_falls_back_when_notebook_too_small(tmp_path: Path) -> None
     assert paned.applied == [(0, 966)]
 
 
-def test_restore_sash_3pane_falls_back_when_chartstack_too_thin(tmp_path: Path) -> None:
+def test_restore_sash_3pane_falls_back_when_left_pane_too_thin(tmp_path: Path) -> None:
     store = gs.GeometryStore(path=tmp_path / "geometry.json")
     store.load()
-    # Stored sash collapses chartstack to 30 px
-    store.set_sash("main_paned_3pane", [30, 1100])
+    # Stored sash collapses left pane to 30 px
+    store.set_sash("test_paned_3pane", [30, 1100])
 
     paned = _FakePaned(width=1500)
     store.restore_sash(
-        paned, "main_paned_3pane",
+        paned, "test_paned_3pane",
         default_positions=[220, 1116],
-        min_pane_widths=[180, 500, 280],  # chartstack_min=180 > 30 → reject
+        min_pane_widths=[180, 500, 280],  # left_min=180 > 30 → reject
     )
     assert paned.applied == [(0, 220), (1, 1116)]
 

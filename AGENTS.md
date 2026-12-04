@@ -95,7 +95,7 @@ tradinglab/
 │   ├── backtest/ core/ data/ drawings/ entries/ events/ exits/
 │   ├── gui/                   # dialogs, menus, widgets (e.g. dialogs.py, help_menu.py, menu_builder.py)
 │   │   └── *_app.py           # ChartApp mixins extracted from app.py (drawings_app, events_app,
-│   │                          # chartstack_app, prefetch_app, scanner_app, …). The authoritative
+│   │                          # prefetch_app, scanner_app, …). The authoritative
 │   │                          # list is the base list in app.spec.md — see §7.24.
 │   ├── indicators/            # 15+ built-in indicators, plus user-plugin loader
 │   ├── positions/             # paper-trading position bookkeeping

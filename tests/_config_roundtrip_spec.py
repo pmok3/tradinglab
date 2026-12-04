@@ -44,7 +44,6 @@ ROUNDTRIP_KEYS: frozenset[str] = frozenset({
     "volume_tod_enabled",
     "use_colorblind_palette",
     "drawings_snap_to_ohlc",
-    "chartstack.enabled",
     "ui_scale",
     "worker_count",
     "ratio_rebase",
@@ -61,7 +60,6 @@ ROUNDTRIP_BEHAVIORAL_KEYS: frozenset[str] = frozenset({
     "volume_tod_enabled",
     "use_colorblind_palette",
     "drawings_snap_to_ohlc",
-    "chartstack.enabled",
     "ui_scale",
     "worker_count",
     "ratio_rebase",
@@ -70,15 +68,6 @@ ROUNDTRIP_BEHAVIORAL_KEYS: frozenset[str] = frozenset({
 # Persisted keys intentionally NOT restored live on config load, each with a
 # reason. A new persisted key must land in ROUNDTRIP_KEYS or here.
 KNOWN_NON_ROUNDTRIP: dict[str, str] = {
-    "chartstack.fixed_preset_symbols": (
-        "ChartStack symbol binding — read live by gui.chartstack."
-        "settings_adapter when the stack (re)builds; no dedicated re-bind on "
-        "load. Takes effect when the pane is shown/refreshed."
-    ),
-    "chartstack.binding.mode": (
-        "ChartStack binding mode — same as fixed_preset_symbols; consumed "
-        "live by the settings_adapter at (re)build time."
-    ),
     "local_data": (
         "BYOD local-data source registration is a startup/dialog concern; "
         "re-registering data sources mid-session on config load is out of "

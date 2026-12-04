@@ -1,6 +1,6 @@
 # gui/polling.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -61,7 +61,7 @@ Also hosts the pure scheduler helpers (only caller is here).
   blocks the worker), so they post to `self._worker_inbox`.
 - `_drain_worker_inbox()` — pop items: `stash` (cache fetched
   bars), `refresh` (watchlist refresh), `reference` (reference-
-  data redraw), `card_stash` (chartstack card cache fill). When
+  data redraw). When
   a `prefetch` event arrives for an intraday interval, also
   calls `_refresh_daily_synth_for_active_view` so a daily chart
   picks up the freshly-warmed intraday data without a round-trip
@@ -81,9 +81,8 @@ Also hosts the pure scheduler helpers (only caller is here).
   item (b) auto-detect), shows a one-shot `messagebox.showerror` on the Tk
   thread (falls back to `_status.warn` when headless). The worker only
   *records* the notice — cross-thread Tk from the worker is unsafe here.
-- `_drain_stream_queue()` — pop streaming events. Routes
-  `"card:N"`-slot events to `self._chartstack.apply_stream_event`;
-  routes `tick`/`rollover` for main chart through
+- `_drain_stream_queue()` — pop streaming events and route
+  `tick`/`rollover` for the main chart through
   `_apply_stream_tick`/`_apply_stream_rollover`. Rewires
   primary slot's candle list after rollover (may build new list).
   A `tick`-only drain requests a repaint via `_request_tick_repaint`

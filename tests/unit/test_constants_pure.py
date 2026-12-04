@@ -386,20 +386,3 @@ def test_golden_ratio_constants() -> None:
     assert GOLDEN_RATIO_INVERSE == pytest.approx(GOLDEN_RATIO - 1.0, abs=1e-9)
     # The major + minor sections partition the whole.
     assert GOLDEN_RATIO_INVERSE + (1.0 - GOLDEN_RATIO_INVERSE) == pytest.approx(1.0)
-
-
-def test_chartstack_pane_startup_width_is_positive_int() -> None:
-    from tradinglab.constants import CHARTSTACK_PANE_STARTUP_WIDTH_PX
-    assert isinstance(CHARTSTACK_PANE_STARTUP_WIDTH_PX, int)
-    assert CHARTSTACK_PANE_STARTUP_WIDTH_PX > 0
-
-
-def test_chartstack_pane_startup_width_matches_chartstack_card_default() -> None:
-    """The chartstack column should match its card width default.
-
-    Mismatches manifest as awkward gutters around the chartstack card
-    on launch. Pinned so a refactor that renames the card-width const
-    can't silently desync the two.
-    """
-    from tradinglab.constants import CHARTSTACK_PANE_STARTUP_WIDTH_PX
-    assert CHARTSTACK_PANE_STARTUP_WIDTH_PX == 220

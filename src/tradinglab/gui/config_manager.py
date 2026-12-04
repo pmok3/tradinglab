@@ -102,7 +102,7 @@ class ConfigManager:
             pass
         # Re-apply the persisted *live* view/behaviour settings (Heikin-Ashi,
         # key-bar / HA-flat highlights, time-of-day volume, colour-blind
-        # palette, drawing snap, ChartStack visibility, UI scale, worker
+        # palette, drawing snap, UI scale, worker
         # pool) so a loaded config restores them without a relaunch (audit
         # ``config-roundtrip-meta``). No-op for a parent lacking the hook.
         try:

@@ -344,14 +344,6 @@ class PollingMixin:
                     refresh_pending = True
                 elif kind == "reference":
                     reference_pending = True
-                elif kind == "card_stash":
-                    try:
-                        slot_index, token, symbol, bars = payload
-                        cs = getattr(self, "_chartstack", None)
-                        if cs is not None and hasattr(cs, "apply_card_stash"):
-                            cs.apply_card_stash(slot_index, token, symbol, bars)
-                    except Exception:  # noqa: BLE001
-                        pass
         except queue.Empty:
             pass
         if refresh_pending:
@@ -398,11 +390,6 @@ class PollingMixin:
         (via :meth:`_refresh_view_after_append`). Ticks mutate in place
         and route through :meth:`_refresh_view_after_tick` — no topology
         rebuild, which means hover/crosshair stay alive (spec §5.8).
-
-        ChartStack (M3) shares the same queue but uses a ``"card:N"``
-        slot prefix; events with that prefix are routed to
-        ``self._chartstack.apply_stream_event`` instead of the main
-        chart pipeline.
         """
         ticked = False
         rolled = False
@@ -423,24 +410,6 @@ class PollingMixin:
                 pass
         for evt in events:
             kind = evt[5] if len(evt) > 5 else ""
-            slot = evt[1] if len(evt) > 1 else ""
-            # ChartStack branch: slot string starts with "card:".
-            # Format: (token, "card:N", src, ticker, interval, kind, bar)
-            if isinstance(slot, str) and slot.startswith("card:"):
-                cs = getattr(self, "_chartstack", None)
-                if cs is None or not hasattr(cs, "apply_stream_event"):
-                    continue
-                try:
-                    slot_index = int(slot.split(":", 1)[1])
-                except (ValueError, IndexError):
-                    continue
-                token = evt[0] if len(evt) > 0 else 0
-                bar = evt[6] if len(evt) > 6 else None
-                try:
-                    cs.apply_stream_event(slot_index, token, kind, bar)
-                except Exception:  # noqa: BLE001
-                    pass
-                continue
             applied = False
             if kind in ("tick", "closed"):
                 if self._apply_stream_tick(evt):

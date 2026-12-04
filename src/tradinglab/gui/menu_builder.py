@@ -14,7 +14,6 @@ class MenuBuilderCallbacks(Protocol):
     _highlight_ha_flat_var: tk.BooleanVar
     _highlight_key_bars_var: tk.BooleanVar
     _volume_tod_var: tk.BooleanVar
-    _chartstack_visible_var: tk.BooleanVar
     _quant_visible_var: tk.BooleanVar
 
     def _on_menu_load_config(self) -> None: ...
@@ -56,12 +55,10 @@ class MenuBuilderCallbacks(Protocol):
     def _on_menu_toggle_highlight_ha_flat(self) -> None: ...
     def _on_menu_toggle_highlight_key_bars(self) -> None: ...
     def _on_menu_toggle_volume_tod(self) -> None: ...
-    def _on_view_toggle_chartstack(self) -> None: ...
     def _on_view_toggle_quant(self) -> None: ...
     def _on_view_open_theme_editor(self) -> None: ...
     def _on_view_heatmap(self) -> None: ...
     def _on_view_live_heatmap(self) -> None: ...
-    def _on_view_chartstack_settings(self) -> None: ...
     def _on_help_configure_credentials(self) -> None: ...
     def _on_help_configure_local_data(self) -> None: ...
     def _on_tools_export_bars_to_csv(self) -> None: ...
@@ -81,7 +78,6 @@ class MenuBuilder:
         self._menubar: tk.Menu | None = None
         self._view_menu: tk.Menu | None = None
         self._ha_menu: tk.Menu | None = None
-        self._chartstack_menu: tk.Menu | None = None
         self._submenus: list[tk.Menu] = []
         self._recent_config_menu: tk.Menu | None = None
         self._recent_watchlist_menu: tk.Menu | None = None
@@ -333,28 +329,6 @@ class MenuBuilder:
         )
         view_menu.add_cascade(label="Ratio charts (A/B)", menu=ratio_menu)
         view_menu.add_separator()
-        # ChartStack cascade (audit ``chartstack-menu-cascade``) —
-        # groups the show/hide toggle with the per-slot Settings popup,
-        # mirroring the Heikin-Ashi cascade above. Settings is a subset
-        # of ChartStack, not a sibling top-level entry.
-        cs_menu = tk.Menu(view_menu, tearoff=0)
-        cs_menu.add_checkbutton(
-            label="Show ChartStack",
-            accelerator="Ctrl+`",
-            onvalue=True,
-            offvalue=False,
-            variable=self._cb._chartstack_visible_var,
-            command=self._cb._on_view_toggle_chartstack,
-        )
-        # Per-slot fixed-preset symbols editor (audit
-        # ``chartstack-fixed-preset``). Ellipsis since this opens a
-        # dialog (per ``ellipsis-semantics``).
-        cs_menu.add_command(
-            label="Settings…",
-            command=self._cb._on_view_chartstack_settings,
-        )
-        view_menu.add_cascade(label="ChartStack", menu=cs_menu)
-        view_menu.add_separator()
         # Market-context group: the Quant side tab and the two heatmaps.
         # All three answer "what is the market doing", as opposed to the
         # entries above, which change how the ACTIVE chart is drawn.
@@ -420,7 +394,6 @@ class MenuBuilder:
         self._menubar = menubar
         self._view_menu = view_menu
         self._ha_menu = ha_menu
-        self._chartstack_menu = cs_menu
         self._ratio_menu = ratio_menu
         self._recent_config_menu = recent_config_menu
         self._recent_watchlist_menu = recent_watchlist_menu
@@ -431,7 +404,6 @@ class MenuBuilder:
             strategies_menu,
             view_menu,
             ha_menu,
-            cs_menu,
             ratio_menu,
             tools_menu,
             load_preset_menu,
@@ -459,13 +431,6 @@ class MenuBuilder:
         if self._ha_menu is None:
             raise RuntimeError("build() must be called before reading ha_menu")
         return self._ha_menu
-
-    @property
-    def chartstack_menu(self) -> tk.Menu:
-        if self._chartstack_menu is None:
-            raise RuntimeError(
-                "build() must be called before reading chartstack_menu")
-        return self._chartstack_menu
 
     @property
     def submenus(self) -> list[tk.Menu]:

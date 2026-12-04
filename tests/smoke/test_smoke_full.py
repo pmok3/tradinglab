@@ -2816,173 +2816,6 @@ def check_d20_drilldown_persists_across_ticker_change(app) -> None:
           "(with latest-day fallback)")
 
 
-def check_d72_chartstack_promote_preserves_view(app) -> None:
-    """ChartStack card click preserves view state (drilldown or xlim-by-time).
-
-    Repro for the user-reported bug: "when I load SNDK from chartstack
-    to the main window, the anchored bar is different than if I loaded
-    it from another stock i.e. AMD." The bug was that
-    ``_on_chartstack_promote`` routed through ``_on_explicit_axis_change``
-    which cleared ``_drilldown_day`` and snapped to the right edge —
-    whereas ``_on_watchlist_double`` and ``_cycle_watchlist_ticker``
-    preserve view state. AVWAP / drilldown / panned-xlim anchored
-    artifacts would land at different chart positions depending on
-    which sidebar the user clicked from.
-
-    Asserts that ``_on_chartstack_promote`` now matches the
-    watchlist-double contract:
-
-    * empty/blank symbol → no-op (no reload, no flag changes)
-    * symbol == current ticker → no-op
-    * drilldown locked + 5m → route through
-      ``_reload_preserving_drilldown(self._load_data)``
-    * otherwise → set ``_preserve_xlim_by_time_on_render = True``
-      then call ``_load_data_async``
-    """
-    initial_ticker = app.ticker_var.get()
-    initial_interval = app.interval_var.get()
-    saved_drill = getattr(app, "_drilldown_day", None)
-    saved_preserve = app._preserve_xlim_by_time_on_render
-
-    spy = {
-        "preserving_calls": 0,
-        "async_calls": 0,
-        "ticker_var_at_async": None,
-    }
-
-    real_preserving = app._reload_preserving_drilldown
-    real_async = app._load_data_async
-
-    def fake_preserving(load_fn):
-        spy["preserving_calls"] += 1
-
-    def fake_async():
-        spy["async_calls"] += 1
-        spy["ticker_var_at_async"] = app.ticker_var.get()
-
-    app._reload_preserving_drilldown = fake_preserving
-    app._load_data_async = fake_async
-    # The non-drilldown path now gates time-preserve on
-    # ``_ticker_change_should_time_preserve()`` (historical view only). Mock
-    # it True by default so the existing "sets the flag" assertions verify the
-    # path CONSULTS the gate + uses its result; a dedicated sub-case below
-    # pins the False (default right-edge view) behaviour.
-    real_gate = app._ticker_change_should_time_preserve
-    app._ticker_change_should_time_preserve = lambda: True
-
-    try:
-        # --- no-op: empty symbol ---------------------------------------
-        app.ticker_var.set("AAA")
-        app._drilldown_day = None
-        app._preserve_xlim_by_time_on_render = False
-        spy["preserving_calls"] = 0
-        spy["async_calls"] = 0
-        app._on_chartstack_promote("")
-        assert spy["preserving_calls"] == 0, "empty symbol must not reload"
-        assert spy["async_calls"] == 0, "empty symbol must not reload"
-        assert app._preserve_xlim_by_time_on_render is False, \
-            "empty symbol must not set xlim preserve flag"
-
-        # --- no-op: same as current ------------------------------------
-        spy["preserving_calls"] = 0
-        spy["async_calls"] = 0
-        app._on_chartstack_promote("AAA")
-        assert spy["preserving_calls"] == 0, "same-symbol must not reload"
-        assert spy["async_calls"] == 0, "same-symbol must not reload"
-        assert app._preserve_xlim_by_time_on_render is False, \
-            "same-symbol must not set xlim preserve flag"
-
-        # --- non-drilldown path: preserve xlim-by-time, async load ----
-        # Mirrors `_on_watchlist_double` outside drilldown.
-        app.ticker_var.set("AAA")
-        app._drilldown_day = None
-        app._preserve_xlim_by_time_on_render = False
-        spy["preserving_calls"] = 0
-        spy["async_calls"] = 0
-        app._on_chartstack_promote("BBB")
-        assert app.ticker_var.get() == "BBB", \
-            f"ticker_var must flip to BBB, got {app.ticker_var.get()!r}"
-        assert spy["async_calls"] == 1, \
-            "non-drilldown path must call _load_data_async"
-        assert spy["preserving_calls"] == 0, \
-            "non-drilldown path must NOT call _reload_preserving_drilldown"
-        # The flag is consumed in _render, but the spy fired before
-        # _render so it must still be True at the moment _load_data_async
-        # was invoked.
-        assert app._preserve_xlim_by_time_on_render is True, (
-            "non-drilldown path must set _preserve_xlim_by_time_on_render "
-            "so the new symbol lands at the same time window — "
-            "this is the consistency fix vs. _on_watchlist_double."
-        )
-
-        # --- drilldown path: preserve drilldown ------------------------
-        from datetime import date as _date
-        app.ticker_var.set("AAA")
-        app._drilldown_day = _date(2026, 4, 15)
-        app.interval_var.set("5m")
-        app._preserve_xlim_by_time_on_render = False
-        spy["preserving_calls"] = 0
-        spy["async_calls"] = 0
-        app._on_chartstack_promote("CCC")
-        assert app.ticker_var.get() == "CCC", \
-            f"ticker_var must flip to CCC, got {app.ticker_var.get()!r}"
-        assert spy["preserving_calls"] == 1, (
-            "drilldown path must route through _reload_preserving_drilldown "
-            "so the locked day survives the symbol switch"
-        )
-        assert spy["async_calls"] == 0, \
-            "drilldown path must NOT call _load_data_async"
-
-        # --- _drilldown_day set but NOT on 5m → non-drilldown path ----
-        # Mirrors the watchlist guard `interval == "5m"`.
-        app.ticker_var.set("AAA")
-        app._drilldown_day = _date(2026, 4, 15)
-        app.interval_var.set("1d")
-        app._preserve_xlim_by_time_on_render = False
-        spy["preserving_calls"] = 0
-        spy["async_calls"] = 0
-        app._on_chartstack_promote("DDD")
-        assert spy["preserving_calls"] == 0, \
-            "drilldown-but-not-5m must fall through to xlim-by-time path"
-        assert spy["async_calls"] == 1, \
-            "drilldown-but-not-5m must call _load_data_async"
-        assert app._preserve_xlim_by_time_on_render is True
-
-        # --- default right-edge view (gate False) → NO time-preserve ---
-        # The user is at the default view (e.g. after Reset View); promoting
-        # a new ticker must show ITS OWN default window, not impose the
-        # previous ticker's calendar window. Audit
-        # ``ticker-switch-default-view-align``.
-        app._ticker_change_should_time_preserve = lambda: False
-        app.ticker_var.set("AAA")
-        app._drilldown_day = None
-        app.interval_var.set("1d")
-        app._preserve_xlim_by_time_on_render = False
-        spy["preserving_calls"] = 0
-        spy["async_calls"] = 0
-        app._on_chartstack_promote("EEE")
-        assert spy["async_calls"] == 1, \
-            "default-view promote must still async-load the new ticker"
-        assert app._preserve_xlim_by_time_on_render is False, (
-            "at the default right-edge view the promote must NOT time-preserve "
-            "(show the new ticker's own default window)")
-    finally:
-        app._reload_preserving_drilldown = real_preserving
-        app._load_data_async = real_async
-        app._ticker_change_should_time_preserve = real_gate
-        app._drilldown_day = saved_drill
-        app._preserve_xlim_by_time_on_render = saved_preserve
-        app.interval_var.set(initial_interval)
-        app.ticker_var.set(initial_ticker)
-        try:
-            app._load_data()
-        except Exception:  # noqa: BLE001
-            pass
-
-    print("  [OK] chartstack-promote preserves view state "
-          "(drilldown / xlim-by-time) matching watchlist-double")
-
-
 def check_d21_space_cycles_watchlist(app) -> None:
     """Space key cycles to the next ticker in the active watchlist.
 
@@ -6534,7 +6367,7 @@ def check_d35b_view_settings_round_trip(app) -> None:
 
     Audit ``config-roundtrip-meta``. For each ROUNDTRIP_BEHAVIORAL key
     (Heikin-Ashi, key-bar / HA-flat highlights, time-of-day volume,
-    colour-blind palette, drawing snap, ChartStack visibility, UI scale,
+    colour-blind palette, drawing snap, UI scale,
     worker pool) drive a real round-trip on the live ChartApp:
 
         set non-default → Save (export) → flip to default → Load (import +
@@ -6583,9 +6416,6 @@ def check_d35b_view_settings_round_trip(app) -> None:
         "drawings_snap_to_ohlc": (
             lambda v: app.set_drawings_snap_to_ohlc(bool(v)),
             lambda: bool(app._drawings_snap_to_ohlc), True, False),
-        "chartstack.enabled": (
-            lambda v: app._toggle_chartstack(target=bool(v)),
-            lambda: bool(app._chartstack_visible_var.get()), True, False),
         "ui_scale": (
             lambda v: app.set_ui_scale(float(v)),
             lambda: round(float(app._ui_scale), 3), 1.3, 1.0),
@@ -24181,7 +24011,6 @@ def _run_all_checks(app) -> None:
     check_d18_display_timezone(app)
     check_d19_reset_view_snaps_to_1d(app)
     check_d20_drilldown_persists_across_ticker_change(app)
-    check_d72_chartstack_promote_preserves_view(app)
     check_d21_space_cycles_watchlist(app)
     check_d22_plus_button_adds_watchlist(app)
     check_d23_perf_h3_m2_m4(app)
@@ -24498,8 +24327,6 @@ def _build_check_sequence():
         ("check_d19_reset_view_snaps_to_1d", check_d19_reset_view_snaps_to_1d),
         ("check_d20_drilldown_persists_across_ticker_change",
          check_d20_drilldown_persists_across_ticker_change),
-        ("check_d72_chartstack_promote_preserves_view",
-         check_d72_chartstack_promote_preserves_view),
         ("check_d21_space_cycles_watchlist", check_d21_space_cycles_watchlist),
         ("check_d22_plus_button_adds_watchlist",
          check_d22_plus_button_adds_watchlist),

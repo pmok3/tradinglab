@@ -98,7 +98,7 @@ the tab's Last column. Extracted as a mixin per AGENTS.md §7.24 — no
   `data.index_aliases.canonical_symbol_key`, so a `VIX` catalog row matches a
   ticker box already holding `^VIX`.
 - **`_quant_visible_var` is not persisted.** The tab is a reference panel
-  pulled up on demand, not a layout preference like ChartStack.
+  pulled up on demand, not a persisted layout preference.
 
 ## Invariants
 - `_build_quant_tab` never raises into `_build_ui`; on failure `_quant_tab`

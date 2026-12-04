@@ -495,9 +495,8 @@ side-effect in those 360 lines is load-bearing.
 ## Why this is NOT autopilot-friendly
 
 1. **Multi-file state coupling.** `_panel_state` is read from 14+ sites in
-   `app.py` + `gui/interaction.py` + `gui/drilldown.py` +
-   `gui/chartstack/panel.py`. Changing its lifecycle requires verifying
-   every consumer.
+   `app.py` + `gui/interaction.py` + `gui/drilldown.py`. Changing its
+   lifecycle requires verifying every consumer.
 
 2. **No good integration-test harness for "topology change"**. Existing smoke
    checks cover the happy path; the new tests need new fixture infra

@@ -28,15 +28,14 @@ def _isolate_settings():
 def _make_app_stub(**attrs):
     """Build a stub ``self`` with the real ChartApp notebook-width
     helper methods bound, so intra-method ``self._other_helper(...)``
-    calls resolve. Pass instance attributes (``_chartstack``,
-    ``_main_paned``, ...) as kwargs."""
+    calls resolve. Pass instance attributes (``_main_paned``, ...) as
+    kwargs."""
     import tradinglab.app as app_mod
     stub = SimpleNamespace(**attrs)
     for name in (
         "_current_notebook_width",
         "_capture_notebook_width_setting",
         "_apply_notebook_width_setting",
-        "_chartstack_currently_visible",
         "_capture_notebook_boundary",
     ):
         setattr(stub, name, getattr(app_mod.ChartApp, name).__get__(stub))
@@ -59,23 +58,12 @@ def _fake_paned(*, width: int, sash_positions: dict[int, int], panes: list[str])
 def test_current_notebook_width_2pane() -> None:
     # 2-pane: chart|notebook sash (index 0) at x=1186; width 1920 → nb=734.
     paned = _fake_paned(width=1920, sash_positions={0: 1186}, panes=["chart", "nb"])
-    stub = _make_app_stub(_chartstack=None, _main_paned=paned)
+    stub = _make_app_stub(_main_paned=paned)
     assert stub._current_notebook_width() == 1920 - 1186
 
 
-def test_current_notebook_width_3pane() -> None:
-    cs = SimpleNamespace()
-    # 3-pane: chart|notebook sash is index 1 at x=1406 (CS=220 + chart=1186).
-    paned = _fake_paned(
-        width=1920, sash_positions={0: 220, 1: 1406},
-        panes=[str(cs), "chart", "nb"],
-    )
-    stub = _make_app_stub(_chartstack=cs, _main_paned=paned)
-    assert stub._current_notebook_width() == 1920 - 1406
-
-
 def test_current_notebook_width_returns_zero_when_unreadable() -> None:
-    stub = _make_app_stub(_chartstack=None, _main_paned=None)
+    stub = _make_app_stub(_main_paned=None)
     assert stub._current_notebook_width() == 0
 
 
@@ -87,7 +75,7 @@ def test_current_notebook_width_returns_zero_when_unreadable() -> None:
 def test_capture_writes_current_width_to_settings() -> None:
     _settings.clear()
     paned = _fake_paned(width=1920, sash_positions={0: 1200}, panes=["chart", "nb"])
-    stub = _make_app_stub(_chartstack=None, _main_paned=paned)
+    stub = _make_app_stub(_main_paned=paned)
     stub._capture_notebook_width_setting()
     assert _settings.get(_KEY) == 720  # 1920 - 1200
 
@@ -97,7 +85,7 @@ def test_capture_skips_when_width_unreadable() -> None:
     a bogus value."""
     _settings.clear()
     _settings.set(_KEY, 500)
-    stub = _make_app_stub(_chartstack=None, _main_paned=None)
+    stub = _make_app_stub(_main_paned=None)
     stub._capture_notebook_width_setting()
     # Existing value untouched.
     assert _settings.get(_KEY) == 500
@@ -121,11 +109,10 @@ def test_apply_forces_sash_to_saved_width() -> None:
     _settings.clear()
     _settings.set(_KEY, 600)
     paned = _fake_paned(width=1920, sash_positions={0: 1186}, panes=["chart", "nb"])
-    stub = _make_app_stub(_chartstack=None, _main_paned=paned)
+    stub = _make_app_stub(_main_paned=paned)
     box = _with_capture_apply(stub)
     stub._apply_notebook_width_setting()
-    expected = compute_main_paned_sashes(
-        1920, chartstack_visible=False, notebook_width_px=600)
+    expected = compute_main_paned_sashes(1920, notebook_width_px=600)
     assert box["positions"] == expected
     assert 1920 - box["positions"][-1] == 600
 
@@ -133,7 +120,7 @@ def test_apply_forces_sash_to_saved_width() -> None:
 def test_apply_noop_when_setting_absent() -> None:
     _settings.clear()
     paned = _fake_paned(width=1920, sash_positions={0: 1186}, panes=["chart", "nb"])
-    stub = _make_app_stub(_chartstack=None, _main_paned=paned)
+    stub = _make_app_stub(_main_paned=paned)
     box = _with_capture_apply(stub)
     stub._apply_notebook_width_setting()
     assert "positions" not in box  # _apply_forced_sash never called
@@ -143,29 +130,10 @@ def test_apply_noop_when_setting_garbage() -> None:
     _settings.clear()
     _settings.set(_KEY, "not-an-int")
     paned = _fake_paned(width=1920, sash_positions={0: 1186}, panes=["chart", "nb"])
-    stub = _make_app_stub(_chartstack=None, _main_paned=paned)
+    stub = _make_app_stub(_main_paned=paned)
     box = _with_capture_apply(stub)
     stub._apply_notebook_width_setting()
     assert "positions" not in box
-
-
-def test_apply_honours_chartstack_visible() -> None:
-    from tradinglab.constants import compute_main_paned_sashes
-    _settings.clear()
-    _settings.set(_KEY, 600)
-    cs = SimpleNamespace()
-    paned = _fake_paned(
-        width=1920, sash_positions={0: 220, 1: 1320},
-        panes=[str(cs), "chart", "nb"],
-    )
-    stub = _make_app_stub(_chartstack=cs, _main_paned=paned)
-    box = _with_capture_apply(stub)
-    stub._apply_notebook_width_setting()
-    expected = compute_main_paned_sashes(
-        1920, chartstack_visible=True, notebook_width_px=600)
-    assert box["positions"] == expected
-    assert box["positions"][0] == 220  # CS column preserved
-    assert 1920 - box["positions"][1] == 600  # notebook width applied
 
 
 # ---------------------------------------------------------------------------

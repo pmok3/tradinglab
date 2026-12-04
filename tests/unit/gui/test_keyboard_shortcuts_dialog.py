@@ -52,10 +52,7 @@ class TestKeyboardShortcutGroups:
         )
         assert "Ctrl+L" in shortcuts
         assert "Ctrl+R" in shortcuts
-        assert "Ctrl+`" in shortcuts, (
-            "Ctrl+` toggles ChartStack (app.py:6773 accelerator). Must "
-            "appear in cheat sheet."
-        )
+        assert "Ctrl+`" not in shortcuts
 
     def test_includes_drawings_category_with_alt_h(self):
         groups = dict(_keyboard_shortcut_groups())

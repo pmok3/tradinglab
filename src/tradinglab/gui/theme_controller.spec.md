@@ -24,7 +24,7 @@ Moves the theme application pipeline out of `app.py` while keeping `ChartApp._th
 - `_apply_ttk_style` patches the `Treeview.Heading` ttk layout to drop the built-in `Treeheading.cell` element. clam's `Treeheading.cell` paints its background using a hard-coded `#dcdad5` light grey at the C level — it carries zero configurable options, so neither `style.configure` nor `style.map` can recolour it. Dropping the element lets the next layer (`Treeheading.border`) paint the header using its configured `-background`, which is `theme["ax_bg"]` (dark `#2b2b2b` in dark mode, white `#ffffff` in light mode with a visible `bordercolor=spine` divider). The layout patch is idempotent; the call is wrapped in the same `_silent_tcl` block as the `style.theme_use("clam")` switch. Audit `treeview-heading-dark`. The visible payoff is every Treeview header row (Watchlists, Entries, Exits, Primary OHLC, Compare OHLC, Scanner) finally honouring dark mode instead of carrying a glaring light strip.
 - `_apply_treeview_row_tags` covers the watchlist trees and (forward-looking, via `getattr(tab, "_tree", None)`) the Entries and Exits strategy trees. Today the latter pair don't `tag_configure("bull"/"bear")` their rows, but registering the palette now keeps those owned Treeviews reachable in one pass so a future bull/bear tinting feature lands without a controller change. The bull/bear row **backgrounds** route through `constants.bull_row_bg(theme)` / `bear_row_bg(theme)` and the directional **foregrounds** through `constants.sentiment_recolor(theme["bull_row_fg"|"bear_row_fg"], …)`, so when the Okabe-Ito color-blind palette is active the green/red row tints are recoloured to the orange/blue hue (preserving each theme's tuned tone). `ChartApp.set_use_colorblind_palette` calls `_apply_theme()` to re-run this pass on toggle. Audit `color-blind-palette-audit`.
 - Persist sparse `theme_overrides` payloads to `settings.json`.
-- Notify `ChartApp` callbacks after each apply so dialogs, overlay legends, notebook tabs, ChartStack, and other owner-managed surfaces can repaint too.
+- Notify `ChartApp` callbacks after each apply so dialogs, overlay legends, notebook tabs, and other owner-managed surfaces can repaint too.
 
 ## Design Decisions
 - `ChartApp` still exposes the old theme methods as thin delegation stubs; callers do not need to know the controller exists.
@@ -39,5 +39,5 @@ Moves the theme application pipeline out of `app.py` while keeping `ChartApp._th
 - All Tk mutation remains main-thread-only.
 
 ## Testing
-- Covered by the app/unit smoke suite that exercises `_apply_theme`, theme override persistence, dialog live preview, and ChartStack theme propagation.
+- Covered by the app/unit smoke suite that exercises `_apply_theme`, theme override persistence, and dialog live preview.
 - Ruff checks target both `app.py` and this module for extraction regressions.

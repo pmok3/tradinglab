@@ -1,6 +1,6 @@
 # `gui/help_menu.py` — Help cascade for the ChartApp menubar
 
-Last updated: 2026-09-14
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -36,9 +36,6 @@ Schwab connect, local data, and CSV export.
   `gui.doc_viewer.DocViewerDialog`. Fallback chain on viewer
   failure: `_open_in_default_app` → re-display first-run banner
   → one-paragraph messagebox.
-- `_on_help_chartstack_guide` — opens `docs/chartstack.md` in the
-  in-app doc viewer. Same fallback chain (last resort: messagebox
-  naming Settings path + the `Ctrl+\`` toggle).
 - `_on_help_watchlists_guide` — opens `docs/WATCHLISTS.md` in the
   in-app doc viewer. Same fallback chain.
 - `_on_help_custom_indicators_guide` — opens
@@ -94,8 +91,8 @@ Top level: `About TradingLab…`, `Getting Started…`, `Keyboard Shortcuts…`,
 a **`Guides` submenu**, then `Reveal Data Folder`, `Check for Updates…`,
 `Export Diagnostic Bundle…`, and `Reset & Quit (purge data folder)…`.
 
-The **`Guides` cascade** (audit `help-guides-submenu`) groups the six
-per-topic doc-viewer entries — `ChartStack Guide…`, `Watchlists Guide…`,
+The **`Guides` cascade** (audit `help-guides-submenu`) groups the five
+per-topic doc-viewer entries — `Watchlists Guide…`,
 `Custom Indicators Guide…`, `Entries and Exits Guide…`,
 `Strategy Tester Guide…`, `Ratio Charts Guide…` — plus
 `Documentation Library…` and `View Online Docs`, so the Help top level

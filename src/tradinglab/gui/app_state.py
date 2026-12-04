@@ -43,10 +43,6 @@ class AppState:
             master=master,
             value=volume_tod_enabled,
         )
-        self.chartstack_visible = tk.BooleanVar(
-            master=master,
-            value=self._initial_chartstack_visible(),
-        )
         # Quant side tab (View → Quant). Off by default and deliberately
         # NOT persisted: it is a reference panel the user pulls up when
         # they want it, not a layout preference.
@@ -82,15 +78,6 @@ class AppState:
             self.compare_label.set(sym if on else "")
         except tk.TclError:
             pass
-
-    @staticmethod
-    def _initial_chartstack_visible() -> bool:
-        try:
-            from .chartstack import settings_adapter as _cs_adapter
-
-            return bool(_cs_adapter.is_enabled())
-        except Exception:  # noqa: BLE001
-            return False
 
     @staticmethod
     def _resolve_source(startup_defaults: dict[str, str]) -> str:

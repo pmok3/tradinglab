@@ -75,9 +75,9 @@ Exposes `GeometryStore` class + process-wide `store()` singleton.
 ```json
 {
   "version": 1,
-  "windows": {"main": "1280x800+100+100", "popout_NVDA": "..."},
-  "sashes":  {"main_paned": [220, 980]},
-  "kv":      {"chartstack.last_visible": true}
+  "windows": {"main": "1280x800+100+100", "dlg.settings": "..."},
+  "sashes":  {"entries_paned": [320]},
+  "kv":      {"example.flag": true}
 }
 ```
 

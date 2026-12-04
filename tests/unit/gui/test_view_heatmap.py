@@ -103,7 +103,7 @@ def test_menu_builder_protocol_declares_on_view_heatmap() -> None:
     assert "def _on_view_heatmap(self)" in src, (
         "MenuBuilderCallbacks protocol must declare _on_view_heatmap "
         "so MenuBuilder's view_menu.add_command can resolve the "
-        "callback type. Add the stub line near _on_view_toggle_chartstack."
+        "callback type."
     )
     assert "def _on_view_live_heatmap(self)" in src, (
         "MenuBuilderCallbacks protocol must declare _on_view_live_heatmap."

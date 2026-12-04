@@ -97,7 +97,6 @@ from .gui.anchor_pick_app import AnchorPickAppMixin
 from .gui.app_state import AppState
 from .gui.banner import FirstRunBannerMixin
 from .gui.chart_renderer import ChartRenderer
-from .gui.chartstack_app import ChartStackAppMixin
 from .gui.config_manager import ConfigManager
 from .gui.config_menu import ConfigMenuMixin
 from .gui.dialog_manager import DialogManager
@@ -264,7 +263,6 @@ class ChartApp(
     HelpMenuMixin,
     FirstRunBannerMixin,
     AnchorPickAppMixin,
-    ChartStackAppMixin,
     DrawingsAppMixin,
     EventsAppMixin,
     LivePriceOverlayAppMixin,
@@ -628,7 +626,6 @@ class ChartApp(
         self._highlight_key_bars_var = self._state.highlight_key_bars
         self._highlight_ha_flat_var = self._state.highlight_ha_flat
         self._volume_tod_var = self._state.volume_tod
-        self._chartstack_visible_var = self._state.chartstack_visible
         self._quant_visible_var = self._state.quant_visible
         # Ratio-symbol render mode (AMD/NVDA etc.): consulted ONLY when the
         # slot's symbol is a ratio (is_ratio_symbol); non-ratio charts are
@@ -912,7 +909,7 @@ class ChartApp(
         # ticker + watchlist never evict each other under normal use.
         # ``LRUDict`` preserves the plain-dict ABI (``get`` / ``[k]`` /
         # ``in`` / ``pop`` / ``clear``) so existing call sites in
-        # gui/watchlist_tab.py + gui/chartstack/panel.py + the smoke
+        # gui/watchlist_tab.py + the smoke
         # ``check_b65_events_cache_disk_roundtrip`` test work unchanged.
         self._events_cache: LRUDict[str, Any] = LRUDict(maxsize=200)
         self._events_fetch_token: int = 0
@@ -1313,9 +1310,6 @@ class ChartApp(
         self.bind_all("<Control-r>", self._on_accel_reset_view)
         self.bind_all("<Control-comma>", self._on_accel_settings)
         self.bind_all("<Control-l>", self._on_accel_watchlists)
-        # Ctrl+\u0060 \u2014 toggle the ChartStack mini-chart strip.
-        # ``grave`` is Tk's keysym for the backtick key on all platforms.
-        self.bind_all("<Control-grave>", self._on_accel_toggle_chartstack)
         # Ctrl+H — TradingView-style "draw horizontal line at cursor"
         # (Feature C). Both case variants bound so the shortcut works
         # whether or not Caps Lock is on. The handler reads the cached
@@ -1358,8 +1352,7 @@ class ChartApp(
         # Replaces the prior `chart.pack(LEFT, expand=True)` +
         # `notebook.pack(RIGHT, fill=Y)` arrangement, which let the chart
         # starve the notebook on resize. Now the user owns the sash —
-        # drag to favor chart vs. data tables. ChartStack lands as a
-        # third pane on the LEFT in M1 (gated by `chartstack.enabled`).
+        # drag to favor chart vs. data tables.
         # Sash position is persisted via `gui/geometry_store.py`.
         self._main_paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         self._main_paned.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
@@ -1394,33 +1387,7 @@ class ChartApp(
         # Legacy attributes remain empty for plugin/test compatibility.
         self._overlay_legends: dict[str, Any] = {}
         self._overlay_legend = None
-        # ChartStack panel — opt-in mini-chart strip. Insert as the
-        # leftmost pane (index 0) BEFORE the chart pane so the layout
-        # reads `[ChartStack | Chart | Notebook]`. Disabled by default
-        # at M1; flips to default-on at M3 once streams are wired.
-        self._chartstack = None
-        try:
-            from .gui.chartstack import ChartStackPanel as _ChartStackPanel
-            from .gui.chartstack import settings_adapter as _cs_adapter
-            if _cs_adapter.is_enabled():
-                self._chartstack = _ChartStackPanel(
-                    self._main_paned,
-                    owner=self,
-                    geometry_store=getattr(self, "_geometry_store", None),
-                )
-                self._main_paned.add(self._chartstack, weight=0)
-                # M2: click a card → promote its symbol to the main chart;
-                # the previously-focused symbol demotes back into the
-                # vacated slot (same-slot demote per synthesis §2.5).
-                try:
-                    self._chartstack.on_card_promote = self._on_chartstack_promote
-                except Exception:  # noqa: BLE001
-                    pass
-        except Exception:  # noqa: BLE001 - ChartStack is opt-in; never blocks launch
-            self._chartstack = None
-        # Add the chart pane (FIRST when ChartStack is off, SECOND when
-        # ChartStack is on). ChartStack inserts itself at index 0
-        # (becomes leftmost) when enabled.
+        # Add the chart pane on the left of the 2-pane [Chart | Notebook] layout.
         self._main_paned.add(self._chart_frame, weight=3)
 
         # Connect matplotlib event handlers for pan/zoom/hover/crosshair/click-to-type.
@@ -1589,10 +1556,7 @@ class ChartApp(
         # don't persist to disk. To revisit this decision, see plan.md
         # entry for the 2026-05-21 sticky-price-line sprint.
         #
-        # The ChartStack-on vs ChartStack-off layouts share the same
-        # *notebook* width — toggling ChartStack only steals pixels
-        # from the chart, not the watchlist. See
-        # ``constants.compute_main_paned_sashes`` for the full rule.
+        # See ``constants.compute_main_paned_sashes`` for the full rule.
         if getattr(self, "_geometry_store", None) is not None:
             try:
                 from .constants import compute_main_paned_sashes
@@ -1608,7 +1572,6 @@ class ChartApp(
                     saved_nb_w = _settings_mod.get("layout.notebook_width_px")
                     forced_sashes = compute_main_paned_sashes(
                         main_w,
-                        chartstack_visible=(self._chartstack is not None),
                         notebook_width_px=saved_nb_w,
                     )
                     self.after_idle(
@@ -1723,12 +1686,6 @@ class ChartApp(
                 continue
             try:
                 apply_fn(theme)
-            except Exception:  # noqa: BLE001
-                pass
-        cs = getattr(self, "_chartstack", None)
-        if cs is not None:
-            try:
-                cs.apply_theme(theme)
             except Exception:  # noqa: BLE001
                 pass
         doc_dlg = getattr(self, "_doc_viewer_dialog", None)
@@ -1912,14 +1869,6 @@ class ChartApp(
         # ``color-blind-palette-audit``.
         try:
             self._apply_theme()
-        except Exception:  # noqa: BLE001
-            pass
-        # Repaint the ChartStack cards (SPY/QQQ/VXX etc.) from cache so
-        # their candles track the palette too — they read BULL_COLOR /
-        # BEAR_COLOR live via render._direction_color.
-        try:
-            if getattr(self, "_chartstack", None) is not None:
-                self._chartstack.refresh_palette()
         except Exception:  # noqa: BLE001
             pass
 
@@ -6145,23 +6094,14 @@ class ChartApp(
             pass
         return "break"
 
-    def _capture_notebook_boundary(
-        self, paned: object, currently_visible: bool
-    ) -> int:
+    def _capture_notebook_boundary(self, paned: object) -> int:
         """Return the absolute x-pixel of the chart|notebook sash.
 
-        The chart|notebook boundary is sash index ``1`` when
-        ChartStack is currently visible (3-pane layout
-        ``[chartstack | chart | notebook]``) and index ``0`` when
-        hidden (2-pane ``[chart | notebook]``). Returns ``0`` if the
-        sash can't be read (widget not laid out yet) so the caller
-        falls back to the ratio-based layout.
-
-        Audit ``chartstack-toggle-preserves-notebook``.
+        Returns ``0`` if the sash can't be read (widget not laid out yet)
+        so the caller falls back to the ratio-based layout.
         """
-        idx = 1 if currently_visible else 0
         try:
-            return int(paned.sashpos(idx))  # type: ignore[attr-defined]
+            return int(paned.sashpos(0))  # type: ignore[attr-defined]
         except Exception:  # noqa: BLE001
             return 0
 
@@ -6178,8 +6118,7 @@ class ChartApp(
         paned = getattr(self, "_main_paned", None)
         if paned is None:
             return 0
-        cs_visible = self._chartstack_currently_visible(paned)
-        boundary = self._capture_notebook_boundary(paned, cs_visible)
+        boundary = self._capture_notebook_boundary(paned)
         if boundary <= 0:
             return 0
         try:
@@ -6241,9 +6180,7 @@ class ChartApp(
         ``File → Load Configuration`` imports a config file, so a
         loaded watchlist width takes effect immediately. No-op when the
         setting is absent / non-positive / unparseable (the layout then
-        keeps whatever it currently has). Honours the current
-        ChartStack visibility so the 220 px column is reserved when the
-        stack is showing.
+        keeps whatever it currently has).
 
         Audit ``watchlist-width-setting``.
         """
@@ -6263,7 +6200,6 @@ class ChartApp(
         paned = getattr(self, "_main_paned", None)
         if paned is None:
             return
-        cs_visible = self._chartstack_currently_visible(paned)
         try:
             live_w = int(paned.winfo_width())  # type: ignore[attr-defined]
         except Exception:  # noqa: BLE001
@@ -6279,7 +6215,7 @@ class ChartApp(
         except Exception:  # noqa: BLE001
             return
         positions = compute_main_paned_sashes(
-            live_w, chartstack_visible=cs_visible, notebook_width_px=width)
+            live_w, notebook_width_px=width)
         try:
             self._apply_forced_sash(paned, positions)
         except Exception:  # noqa: BLE001
@@ -6359,15 +6295,6 @@ class ChartApp(
             current_scale = float(getattr(self, "_ui_scale", _UI_SCALE_DEFAULT))
             if abs(target_scale - current_scale) > 1e-9:
                 self.set_ui_scale(target_scale)
-        except Exception:  # noqa: BLE001
-            pass
-
-        # ChartStack visibility: rebuild the panes only when the loaded
-        # state differs from the live one (avoids a redundant forget/insert).
-        try:
-            target_cs = bool(_settings.get("chartstack.enabled", False))
-            if bool(self._chartstack_visible_var.get()) != target_cs:
-                self._toggle_chartstack(target=target_cs)
         except Exception:  # noqa: BLE001
             pass
 
@@ -6487,7 +6414,6 @@ class ChartApp(
         self._menubar = self._menu_builder.menubar
         self._view_menu = self._menu_builder.view_menu
         self._ha_menu = self._menu_builder.ha_menu
-        self._chartstack_menu = self._menu_builder.chartstack_menu
         self._menubar_submenus = self._menu_builder.submenus
         self._recent_config_menu = self._menu_builder.recent_config_menu
         self._recent_watchlist_menu = self._menu_builder.recent_watchlist_menu

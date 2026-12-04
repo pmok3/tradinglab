@@ -1,6 +1,6 @@
 # `gui/doc_viewer.py` — In-app scrollable Markdown documentation viewer
 
-Last updated: 2026-09-14
+Last updated: 2026-12-04
 
 The toolbar actions reserve space before the document-title label, which wraps
 within its remaining allocation. The minimum width measures toolbar chrome and
@@ -10,7 +10,7 @@ Mapped stale/minimum/font regressions protect title and action reachability.
 ## Purpose
 
 In-window scrollable viewer for bundled guides (`docs/ONBOARDING.md`,
-`docs/chartstack.md`, the indicator info guides under
+`docs/WATCHLISTS.md`, the indicator info guides under
 `docs/indicators/`). Replaces delegating
 to the OS-default `.md` handler (which spawned a browser tab beside
 the chart).
@@ -182,8 +182,7 @@ blend into the light-mode white background. They are tracked in
 `tradinglab._resources.resource_path("docs")` (`<repo>/docs/` in
 dev, `<bundle>/_internal/docs/` frozen). Ordered by `_DOC_ORDER`
 (`ONBOARDING.md`, `WATCHLISTS.md`, `CUSTOM_INDICATORS.md`,
-`ENTRIES_EXITS.md`, `STRATEGY_TESTER.md`, `RATIO_CHARTS.md`,
-`chartstack.md`) then
+`ENTRIES_EXITS.md`, `STRATEGY_TESTER.md`, `RATIO_CHARTS.md`) then
 unknown files alphabetically (new bundled `.md` appears without a
 code change).
 
@@ -213,7 +212,7 @@ H1.
 ## Wiring
 
 - `help_menu.HelpMenuMixin._on_help_getting_started`,
-  `_on_help_chartstack_guide`, `_on_help_documentation_library`
+  `_on_help_watchlists_guide`, `_on_help_documentation_library`
   all call `open_doc_viewer(self, target)`.
 - PyInstaller spec (`TradingLab.spec`) bundles `docs/` under
   `_internal/docs/` via `datas` (no spec change needed for

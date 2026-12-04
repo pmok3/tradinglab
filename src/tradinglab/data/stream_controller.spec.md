@@ -1,6 +1,6 @@
 # data/stream_controller.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Encapsulates chart subscription lifetime, provider/interval capability resolution,
@@ -43,7 +43,6 @@ correction and append/upsert persistence.
 - **Controller owns only stream mechanics**; Tk scheduling stays in `gui.polling.PollingMixin`.
 - **Token gating stays authoritative** so late callbacks from superseded subscriptions are dropped.
 - **Compare mode remains both-live-or-neither**; `start()` exits early when compare is enabled.
-- **Queue clearing preserves `card:` events** because ChartStack shares the same queue/drain loop.
 - **Known corrections mutate in place**; never insert an unknown old timestamp.
 - **Subscription is not readiness.** A legacy source requires an accepted event
   and expires after 90 seconds without one. Optional `get_status(ticker)` requires

@@ -1,7 +1,7 @@
 """In-app scrollable viewer for bundled Markdown documentation.
 
 End users asked for an in-window way to read the bundled guides
-(`docs/ONBOARDING.md`, `docs/chartstack.md`, etc.) instead of the
+(`docs/ONBOARDING.md`, `docs/WATCHLISTS.md`, etc.) instead of the
 previous behaviour, which delegated to whatever the OS had registered
 for the ``.md`` MIME — usually a browser or, on freshly-imaged
 machines, no app at all. Spawning Edge/Chrome alongside the chart
@@ -95,7 +95,6 @@ _DOC_ORDER: tuple[str, ...] = (
     "ENTRIES_EXITS.md",
     "STRATEGY_TESTER.md",
     "RATIO_CHARTS.md",
-    "chartstack.md",
 )
 
 #: Developer-only docs that must never surface in the bundled in-app
@@ -129,7 +128,6 @@ _DOC_TITLES: dict[str, str] = {
     "ENTRIES_EXITS.md": "Entries and Exits Guide",
     "STRATEGY_TESTER.md": "Strategy Tester Guide",
     "RATIO_CHARTS.md": "Ratio Charts Guide",
-    "chartstack.md": "ChartStack Guide",
     "spec.md": "Application Spec",
 }
 
@@ -1308,9 +1306,9 @@ def open_doc_viewer(
     Repeated invocations raise the existing dialog instead of
     spawning duplicates; if ``path`` is provided and differs from
     the currently-displayed doc, the existing dialog switches to
-    it (so "Help → ChartStack Guide" while the viewer is already
-    open on the onboarding doc swaps to chartstack without
-    spawning a second window).
+    it (so opening another guide while the viewer is already open
+    on the onboarding doc swaps in place without spawning a second
+    window).
 
     Returns the dialog instance or ``None`` if construction failed.
     """

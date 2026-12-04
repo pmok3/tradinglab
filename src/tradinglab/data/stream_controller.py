@@ -454,16 +454,11 @@ class StreamController:
         return out
 
     def _clear_stopped_events(self) -> None:
-        preserved: list[StreamEvent] = []
         for _ in range(self._queue.qsize()):
             try:
-                evt = self._queue.get_nowait()
+                self._queue.get_nowait()
             except queue.Empty:
                 break
-            if len(evt) > 1 and isinstance(evt[1], str) and evt[1].startswith("card:"):
-                preserved.append(evt)
-        for evt in preserved:
-            self._queue.put(evt)
 
     @staticmethod
     def _copy_bar(*, dst: Candle, src: Candle) -> None:

@@ -26,7 +26,6 @@ Concrete adoption sites:
 * :mod:`tradinglab.gui.sandbox_panel` — clock display.
 * :mod:`tradinglab.gui.volume_tod_overlay` — TOD overlay.
 * :mod:`tradinglab.gui.watchlist_tab` — "Next Earn" countdown.
-* :mod:`tradinglab.gui.chartstack.alerts` — alert window grouping.
 * :mod:`tradinglab.updates` — release-check throttle.
 * :mod:`tradinglab.app` — intraday-session-open helper.
 """

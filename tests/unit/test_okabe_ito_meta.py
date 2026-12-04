@@ -39,7 +39,6 @@ from tradinglab import constants as C
 # could bind to a sentinel set by the palette fixture).
 from tradinglab import rendering as _rendering  # noqa: E402
 from tradinglab.gui import colors as _colors  # noqa: E402
-from tradinglab.gui.chartstack import render as _cs_render  # noqa: E402
 
 _SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "tradinglab"
 
@@ -123,10 +122,6 @@ _LIVE_RESOLVERS: dict[str, callable] = {
         lambda: _rgba_to_hex(_rendering._bar_rgba(_bull_candle())),
     "rendering._bar_rgba(bear)":
         lambda: _rgba_to_hex(_rendering._bar_rgba(_bear_candle())),
-    "chartstack._direction_color(up)":
-        lambda: _cs_render._direction_color(100.0, 105.0),
-    "chartstack._direction_color(down)":
-        lambda: _cs_render._direction_color(105.0, 100.0),
 }
 
 
@@ -153,13 +148,11 @@ _BULLISH_RESOLVERS = (
     "constants.BULL_COLOR", "constants.bull_row_bg(LIGHT)",
     "constants.bull_row_bg(DARK)", "constants.macd_histogram_palette[0]",
     "gui.colors.up_green()", "rendering._bar_rgba(bull)",
-    "chartstack._direction_color(up)",
 )
 _BEARISH_RESOLVERS = (
     "constants.BEAR_COLOR", "constants.bear_row_bg(LIGHT)",
     "constants.bear_row_bg(DARK)", "constants.macd_histogram_palette[3]",
     "gui.colors.down_red()", "rendering._bar_rgba(bear)",
-    "chartstack._direction_color(down)",
 )
 
 

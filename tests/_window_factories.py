@@ -112,11 +112,6 @@ def _build_color_chooser(root, _monkeypatch):
     return ThemedColorChooser(root, initial="#1f77b4")
 
 
-def _build_chartstack_settings(root, _monkeypatch):
-    from tradinglab.gui.chartstack_settings_dialog import ChartStackSettingsDialog
-    return ChartStackSettingsDialog(root)
-
-
 def _build_credentials(root, _monkeypatch):
     from tradinglab.gui.credentials_dialog import CredentialsDialog
     return CredentialsDialog(root)
@@ -253,7 +248,6 @@ WINDOW_FACTORIES = {
     "tradinglab.gui.scanner_tab._LoadScanDialog": _build_load_scan,
     "tradinglab.gui.pre_trade_dialog.PreTradeFormDialog": _build_pre_trade,
     "tradinglab.gui.color_palette.ThemedColorChooser": _build_color_chooser,
-    "tradinglab.gui.chartstack_settings_dialog.ChartStackSettingsDialog": _build_chartstack_settings,
     "tradinglab.gui.credentials_dialog.CredentialsDialog": _build_credentials,
     "tradinglab.gui.export_cache_dialog.ExportCacheDialog": _build_export_cache,
     "tradinglab.gui.local_data_dialog.LocalDataDialog": _build_local_data,

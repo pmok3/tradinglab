@@ -1,11 +1,11 @@
 # `gui/banner.py` — First-run onboarding banner
 
-Last updated: 2026-09-15
+Last updated: 2026-12-04
 
 ## Purpose
 Brand-new users get a single dismissable one-row banner above the chart
-pointing them at Help → Getting Started, Settings, and two undiscoverable
-hotkeys (Ctrl+\` for ChartStack, Ctrl+H to drop a horizontal line). A sentinel
+pointing them at Help → Getting Started, Settings, and Ctrl+H to drop a
+horizontal line. A sentinel
 file suppresses the banner on every subsequent launch after dismissal with
 "Don't show again" ticked.
 

@@ -51,11 +51,9 @@ live handler's delegation and its failure swallow, and that the URL
 constant still lives in this module.
 
 ## Known limitations / Future work
-- The other View-menu handlers (`_on_view_toggle_chartstack`,
-  `_on_view_open_theme_editor`, `_on_view_chartstack_settings`) are
-  still on `app.py`. Moving them here is the obvious next extraction,
-  but it was left out of the live-heatmap change to keep that diff
-  reviewable.
+- `_on_view_open_theme_editor` is still on `app.py`. Moving it here is
+  the obvious next extraction, but it was left out of the live-heatmap
+  change to keep that diff reviewable.
 
 ## Recent history
 - Extracted from `app.py` alongside the live heatmap, which would

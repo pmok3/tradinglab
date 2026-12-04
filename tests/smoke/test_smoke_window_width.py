@@ -3,8 +3,8 @@
 These cases reuse the smoke app's interpreter, but map it for meaningful bounds.
 No strategy run, replay session, export, network provider or credential is needed.
 The module pauses history dispatch while real worker-pool fences and inbox drains
-settle earlier work before snapshots. ChartStack receives deterministic card-only
-data; the original main-cache and primary/compare assertions remain unchanged.
+settle earlier work before snapshots; the original main-cache and primary/compare
+assertions remain unchanged.
 
 Settings, Performance and Strategy use transient Toplevels. Those cases retain
 the headless-macOS guard from AGENTS.md sections 5 and 7.1, before construction
@@ -77,9 +77,7 @@ def _settle_fetch_workers(app):
 @pytest.fixture(scope="module", autouse=True)
 def _pause_width_background_fetches(app):
     """Keep live/history work outside this module's geometry-only measurements."""
-    from tests.smoke._helpers import _fake_candles
     from tradinglab.core import reference_data
-    from tradinglab.gui.chartstack.controller import CardController
 
     provider, arrival = reference_data._provider, reference_data._on_arrival
     timers = {name: getattr(app, name) is not None for name in ("_poll_job", "_reload_job")}
@@ -91,16 +89,6 @@ def _pause_width_background_fetches(app):
             app._after_jobs.discard(job)
             setattr(app, name, None)
     driver = app._prefetch_driver
-    original_card_start = CardController.start
-    card_bars = _fake_candles(20)
-
-    def provide_card_data(controller):
-        if controller.owner_app is not app:
-            return original_card_start(controller)
-        if controller.binding is not None:
-            app._worker_inbox.put_nowait(("card_stash", (
-                controller.slot_index, controller.token, controller.binding.symbol, card_bars,
-            )))
 
     try:
         with pytest.MonkeyPatch.context() as patches:
@@ -115,7 +103,6 @@ def _pause_width_background_fetches(app):
             patches.setattr(app._fetch_svc, "prefetch", lambda *_args, **_kwargs: None)
             if driver is not None:
                 patches.setattr(driver, "pump", lambda: None)
-            patches.setattr(CardController, "start", provide_card_data)
             _settle_fetch_workers(app)
             yield
             _settle_fetch_workers(app)
@@ -132,16 +119,11 @@ def _pause_width_background_fetches(app):
 
 @contextmanager
 def _preserve_app_layout(app, monkeypatch):
-    from tradinglab import settings
-
     geometry, minimum, maximum = app.geometry(), app.minsize(), app.maxsize()
     selected = app._notebook.select()
     tab_states = {tab: app._notebook.tab(tab, "state") for tab in app._notebook.tabs()}
     paned = app._main_paned
     sashes = [paned.sashpos(i) for i in range(len(paned.panes()) - 1)]
-    chartstack = app._chartstack
-    chartstack_visible = app._chartstack_currently_visible(paned)
-    chartstack_setting = settings.get("chartstack.enabled", False)
     axes = [(ax, ax.get_xlim(), ax.get_ylim()) for ax in app._figure.axes]
     original_status = app.status.get()
     primary, compare = list(app._primary), list(app._compare)
@@ -153,11 +135,6 @@ def _preserve_app_layout(app, monkeypatch):
     try:
         yield
     finally:
-        app._toggle_chartstack(target=chartstack_visible)
-        settings.set("chartstack.enabled", chartstack_setting)
-        if chartstack is None and app._chartstack is not None:
-            app._chartstack.destroy()
-            app._chartstack = None
         for tab, state in tab_states.items():
             app._notebook.tab(tab, state=state)
         app._notebook.select(selected)
@@ -315,9 +292,6 @@ def _heavy_probe(case, app, monkeypatch, directory: Path) -> Iterator[WindowProb
                 app._entries_tab._on_filter_change()
                 yield "empty-active-entry-filter"
                 app._notebook.select(app._watchlist_outer_frame)
-                app._toggle_chartstack(target=True)
-                settle(app)
-                yield "chartstack-visible"
 
         elif case.name == "strategy":
             from tradinglab.gui import strategy_tab
@@ -462,7 +436,7 @@ def check_w0_application_window_width(app, case, scenario, font_size, monkeypatc
     _settle_fetch_workers(app)
     fonts = enlarged_fonts(app, size=font_size) if font_size else nullcontext()
     failures = []
-    with _preserve_app_layout(app, monkeypatch), mapped_window(app), fonts:
+    with mapped_window(app), _preserve_app_layout(app, monkeypatch), fonts:
         if case.name == "main":
             store.restore_window(app, "main", default=app._initial_geometry, min_size=app.minsize())
         with _heavy_probe(case, app, monkeypatch, tmp_path) as probe, mapped_window(probe.window):

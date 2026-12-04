@@ -79,8 +79,8 @@ for _basket_csv_name in ("sp500.csv", "nyse.csv", "nasdaq.csv"):
     if _basket_csv.exists():
         datas.append((str(_basket_csv), "tools"))
 
-# Bundle the docs/ directory so the Help \u2192 ChartStack Guide menu
-# entry resolves docs/chartstack.md inside the frozen build. The same
+# Bundle the docs/ directory so Help → Guides entries resolve bundled
+# Markdown files inside the frozen build. The same
 # path resolution works in the source tree because resource_root()
 # returns the repo root in non-frozen contexts.
 #

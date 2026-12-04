@@ -1,6 +1,6 @@
 # gui/sandbox_menu
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -139,15 +139,6 @@ non-menu paths: ticker entry, watchlist, drilldown).
   This matches `SandboxAppController.can_register`: a manifest written as
   `^VIX`, a Schwab session offering `$VIX`, and a Quant row passing `VIX`
   are the same instrument.
-- **ChartStack lockstep (M5)**: after `_show_sandbox_panel()`,
-  `_on_menu_sandbox_start` calls
-  `self._chartstack.attach_sandbox(self._sandbox)` (when panel is
-  wired) so each card advances one bar per
-  `SandboxController.next_bar`. Detach is implicit: `end_session`
-  fires panel's subscriber one final time with
-  `is_active()==False`; panel self-detaches via
-  `_on_sandbox_tick` → `detach_sandbox`. Wrapped in swallowing
-  try/except — chartstack failure must never block sandbox start.
 - **Prepare Universe Data placement**: `_on_menu_sandbox_prepare_universe`
   is wired under the Sandbox cascade because it prepares the offline
   universe that strict-offline sessions replay.
