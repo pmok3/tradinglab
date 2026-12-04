@@ -1,6 +1,6 @@
 # `data/multi_interval_cache.py` — design notes
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -22,7 +22,9 @@ chart overlays).
   but that call still returns `None`; the next call returns the buffer.
 * `set_bars(symbol, interval, candles)` — manual injection (tests).
 * `on_1m_tick(symbol, candle, *, forming)` — drives the 1m buffer
-  and every higher-interval resampler for that symbol.
+  and every higher-interval resampler (`BarResampler(interval, session_segments=True)`)
+  for that symbol. Out-of-session 1m ticks (daily `20:00–21:00 ET` pause or
+  weekend close) are ignored cleanly during higher-interval fan-out.
 * `clear()` — wipe state.
 * `stats() -> dict` — counters for diagnostics.
 

@@ -7,10 +7,26 @@ colors as the rest of TradingLab.
 """
 from __future__ import annotations
 
+import contextlib
 import tkinter as tk
 from typing import Any
 
 from ..constants import LIGHT_THEME, resolve_theme
+
+
+@contextlib.contextmanager
+def silent_tcl(*extra_excs: type[BaseException]):
+    """Swallow ``tk.TclError`` (plus any ``extra_excs``) for torn-down widgets.
+
+    Single canonical helper shared across ``app``, ``gui/*``, and
+    ``backtest/{replay,sandbox_app_methods}`` so half-destroyed Tk
+    widgets during shutdown never raise spurious tracebacks.
+    """
+    excs = (tk.TclError,) + extra_excs
+    try:
+        yield
+    except excs:
+        pass
 
 
 def current_theme(owner: Any) -> dict:

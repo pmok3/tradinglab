@@ -1,6 +1,6 @@
 # positions/tracker.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Tk-thread-owned registry of open positions plus a re-entrancy-safe subscriber dispatch. Every mutation appends a `PositionEvent` to a per-tracker queue; the queue is drained synchronously after the mutator returns, so subscribers that call back into another mutator can't crash on list-mutation-during-iter and don't reorder events.
@@ -32,7 +32,7 @@ The tracker is the single source of truth for manual / sandbox open positions du
 - **`apply_fill` is close-only**: in the position's natural direction (long → sell, short → buy). Scaling INTO a position is intentionally not supported (v1 has no entry-add semantics); use `open_from_fill` to mint a fresh position instead. Avoids the weighted-avg-cost / flip-through-zero edge cases that live in `backtest.portfolio`.
 - **Auto-strategy-unbind on full close**: emits a `STRATEGY_UNBIND` event with `meta.reason="position_closed"` right after the `CLOSE` event so the strategies tab / exit evaluator clear their per-position state without polling.
 - **Subscriber exceptions are logged and swallowed**: a buggy subscriber must not halt the rest of the dispatch — the tracker is the single source of truth and one consumer's bad day shouldn't propagate to others.
-- **`edit()` is manual-only**: editing a sandbox position would contradict the fills the engine has booked; the error message points the user at the right workflow. The before-state is captured in the `EDIT` event's `meta` so the audit log can reconstruct any change.
+- **`edit()` is manual-only**: editing a sandbox position would contradict the fills the engine has booked; the error message points the user at the right workflow. The before-state is captured in the `EDIT` event's `meta` so the audit log can reconstruct any change. When an edit reduces `qty_open` from `> 0` to `0.0`, it also emits `CLOSE` and auto-unbinds any attached `strategy_id` (`STRATEGY_UNBIND`, matching `apply_fill`) so subscribers never retain orphaned attachments on closed positions.
 - **Symbol comparisons case-fold to upper**: `list_open_for("aapl")` matches a position stored as `"AAPL"`. Catches case-leakage from yfinance / user-typed tickers.
 - **`clear()` does NOT notify subscribers**: session-end / app-shutdown — anything still bound is by definition stale.
 

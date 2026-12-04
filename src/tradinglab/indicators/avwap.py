@@ -401,13 +401,7 @@ class AnchoredVWAP(BaseIndicator):
 
 # --- helpers -----------------------------------------------------------
 
-
-def _price_arr_avwap(bars: Bars, source: str) -> np.ndarray:
-    if source == "close":
-        return bars.close
-    if source == "ohlc4":
-        return (bars.open + bars.high + bars.low + bars.close) / 4.0
-    return (bars.high + bars.low + bars.close) / 3.0
+from .vwap import _price_arr as _price_arr_avwap  # noqa: E402
 
 
 def resolve_anchor_ts(params: dict, symbol: str) -> str:

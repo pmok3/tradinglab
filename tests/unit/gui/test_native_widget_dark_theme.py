@@ -794,3 +794,15 @@ def test_probe_roster_and_exemptions_do_not_overlap() -> None:
         f"Dialogs listed as both probed and exempt: {overlap}. Remove the "
         "exemption — the builder already covers them."
     )
+
+
+def test_silent_tcl_swallows_tcl_and_extra_exceptions_only() -> None:
+    from tradinglab.gui.native_theme import silent_tcl
+
+    with silent_tcl():
+        raise tk.TclError("torn down")
+    with silent_tcl(AttributeError):
+        raise AttributeError("missing widget")
+    with pytest.raises(RuntimeError, match="boom"):
+        with silent_tcl():
+            raise RuntimeError("boom")

@@ -18,7 +18,6 @@ surface.
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import math
 import os
@@ -134,6 +133,7 @@ from .gui.named_fonts import (
 from .gui.named_fonts import (
     configure_named_fonts,
 )
+from .gui.native_theme import silent_tcl as _silent_tcl
 
 # Polling / scheduling lives in ``gui.polling``.
 from .gui.polling import PollingMixin
@@ -218,29 +218,6 @@ _FULL_CACHE_MAX = _defaults.get("full_cache_size")
 # high catches reliably. Audit ``drawings-snap-extended``.
 _DRAWINGS_SNAP_PIXEL_THRESHOLD = 8.0
 _DATA_STATE_UNSET = object()
-
-
-@contextlib.contextmanager
-def _silent_tcl(*extra_excs: type[BaseException]):
-    """Swallow ``tk.TclError`` (plus any ``extra_excs``) — narrow guard
-    for Tk widget/var calls that may hit the interpreter mid-teardown
-    or against half-destroyed widgets. Replaces the boilerplate
-    ``try: ...; except tk.TclError: pass`` blocks that otherwise dot
-    nearly every method that touches Tk state.
-
-    Mirrors the same-named helper in
-    :mod:`tradinglab.backtest.replay` (kept module-local rather
-    than shared to avoid an app.py → replay import cycle).
-    """
-    excs = (tk.TclError,) + extra_excs
-    try:
-        yield
-    except excs:
-        pass
-
-
-
-
 
 # --- main application ---------------------------------------------------
 
@@ -1720,9 +1697,6 @@ class ChartApp(
             list(DATA_SOURCES.keys()),
         )
 
-    def _save_startup_defaults(self) -> None:
-        self._config_manager.save_startup_defaults()
-
     def set_startup_default(self, key: str, value: str) -> None:
         self._config_manager.set_startup_default(key, value)
 
@@ -2250,8 +2224,7 @@ class ChartApp(
         the in-memory cache first then disk. Returns ``None`` when there is no
         compare ticker or no cached bars at all (a genuinely FRESH compare —
         the cache-miss load path will fetch its recent data normally). Cheap;
-        no network. Shared by :meth:`_compare_cache_earliest_gt` and
-        :meth:`_compare_cache_covers`.
+        no network. Used by :meth:`_compare_cache_covers`.
         """
         try:
             src = self.source_var.get()
@@ -2274,19 +2247,6 @@ class ChartApp(
             return float(cached[0].date.timestamp())
         except Exception:  # noqa: BLE001
             return None
-
-    def _compare_cache_earliest_gt(self, lo_ts: float) -> bool:
-        """True when the compare's cached history starts AFTER ``lo_ts``.
-
-        i.e. the compare does NOT cover the viewed window's start — the
-        trigger for the keep_window / background-fill path. An empty compare
-        returns False (a fresh compare uses the ordinary cache-miss load path;
-        engaging keep_window there would widen a normal recent interior zoom
-        — ``check_d52``). Only a compare that HAS cached data starting AFTER
-        the viewed window genuinely lacks it.
-        """
-        first = self._compare_cache_first_ts()
-        return first is not None and first > lo_ts + 1.0
 
     def _compare_cache_covers(self, lo_ts: float) -> bool:
         """True when the compare's cached history reaches AT/BEFORE ``lo_ts``.

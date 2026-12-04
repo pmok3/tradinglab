@@ -34,25 +34,15 @@ sessions. Hard-coded ``"SPY"`` matches today's behaviour.
 
 from __future__ import annotations
 
-import tkinter as tk
-from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from ..gui.native_theme import silent_tcl as _silent_tcl
 from ..models import Candle
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     pass
 
 _DEFAULT_COMPARE = "SPY"
-
-
-@contextmanager
-def _silent_tcl(*extra_excs: type[BaseException]):
-    classes: tuple[type[BaseException], ...] = (tk.TclError, *extra_excs)
-    try:
-        yield
-    except classes:  # noqa: BLE001 — surface intentionally
-        pass
 
 
 class SandboxAppMixin:

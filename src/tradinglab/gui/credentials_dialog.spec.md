@@ -1,6 +1,6 @@
 # `gui/credentials_dialog.py` — Configure-credentials dialog + DPAPI bootstrap
 
-Last updated: 2026-09-14
+Last updated: 2026-12-04
 
 Width measurement delegates to the opt-in `BaseModalDialog._fit_form_width`
 primitive with the actual embedded form and Canvas; the existing width floors,

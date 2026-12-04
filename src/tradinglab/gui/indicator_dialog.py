@@ -71,6 +71,7 @@ from ..indicators.config import (
 )
 from ._modal_base import BaseModalDialog, make_scrollable_form, protect_combobox_wheel
 from ._param_widgets import (
+    _format_anchor_label,
     build_param_widget,
     label_text_for,
     tooltip_text_for,
@@ -119,28 +120,6 @@ def _filter_indicator_kind_displays(
         if needle in haystack or (tokens and all(t in haystack for t in tokens)):
             out.append(display)
     return tuple(out)
-
-
-def _format_anchor_label(ts: str) -> str:
-    """Render an ISO ``anchor_ts`` value as a compact ``YYYY-MM-DD HH:MM``.
-
-    Returns ``"Not set"`` for blank values — AVWAP anchors are
-    symbol-keyed and explicit, so a symbol with no anchor reads
-    "Not set" (there is no auto-first-eligible default). Falls back to
-    the raw string if parsing fails so the user still sees something
-    informative rather than a cryptic empty label.
-    """
-    raw = (ts or "").strip()
-    if not raw:
-        return "Not set"
-    try:
-        from datetime import datetime
-        s = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
-        dt = datetime.fromisoformat(s)
-        return dt.strftime("%Y-%m-%d %H:%M")
-    except Exception:  # noqa: BLE001
-        return raw[:18]
-
 
 
 # Monotonic row key generator. Survives row add/remove churn so

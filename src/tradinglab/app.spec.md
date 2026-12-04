@@ -63,7 +63,7 @@ A depth counter `_defer_indicator_render` (init `0`) is checked at the top of `_
 - `__init__` kicks off a non-blocking `core.market_holidays.refresh_if_needed_async()` (skipped under `PYTEST_CURRENT_TEST` so tests remain offline and deterministic).
 
 ## Dependencies
-- Internal: `. (constants, models, formatting, settings, disk_cache, rendering)`, `.core.*`, `.data.*`, `.indicators.* (factories, manager, render)`, `.streaming.*`, `.watchlists.*`, `.gui.* (dialogs, interaction, workers, watchlist_tab, polling, x_axis_locator, geometry_store, live_price_overlay, ...)`, `.backtest.replay`.
+- Internal: `. (constants, models, formatting, settings, disk_cache, rendering)`, `.core.*`, `.data.*`, `.indicators.* (factories, manager, render)`, `.streaming.*`, `.watchlists.*`, `.gui.* (dialogs, interaction, workers, watchlist_tab, polling, x_axis_locator, geometry_store, live_price_overlay, native_theme.silent_tcl, ...)`, `.backtest.replay`.
 - External: `tkinter`/`ttk`, `matplotlib` (Figure, FigureCanvasTkAgg, dates, ticker), `numpy`, `threading`, `queue.Queue`, `concurrent.futures`.
 
 ## Design Decisions

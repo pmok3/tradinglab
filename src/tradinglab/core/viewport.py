@@ -5,6 +5,7 @@ import math
 
 import numpy as np
 
+from .pairing import _normalize_pairing_key as _tz_naive_key
 from .series import SeriesArrays
 
 RENDER_BUFFER_MULTIPLIER = 3
@@ -64,34 +65,6 @@ def y_limits_for_slice(
         return None
     vmax = float(np.nanmax(vols)) or 1.0
     return 0.0, vmax * 1.1
-
-
-def _tz_naive_key(d):
-    """Tz-agnostic ordering key for window remapping.
-
-    :func:`remap_window_by_time` compares timestamps that can arrive from
-    different provenance: a freshly-fetched tz-aware **ET** series (yfinance,
-    and — since the Alpaca/Schwab/Polygon ET-localization fix — every live
-    source) vs. a previously-rendered series that may be tz-naive (or a
-    legacy tz-aware cache). Comparing a tz-aware and a tz-naive ``datetime``
-    raises ``TypeError: can't compare offset-naive and offset-aware
-    datetimes`` which — before this guard — propagated out of ``_render`` and
-    left the chart half-built: switching tickers on a tz-aware source made
-    the **compare panel silently vanish**.
-
-    The whole codebase treats a tz-naive intraday timestamp as ET wall-clock
-    (see ``data.today_upsample``), and every live source now yields ET, so
-    stripping tzinfo produces a consistent, comparable ET wall-clock key.
-    Non-datetime timestamps (``np.datetime64`` etc.) have no ``tzinfo`` and
-    pass through unchanged. Mirrors ``core.pairing._normalize_pairing_key``.
-    """
-    tz = getattr(d, "tzinfo", None)
-    if tz is None:
-        return d
-    try:
-        return d.replace(tzinfo=None)
-    except Exception:  # noqa: BLE001
-        return d
 
 
 def remap_window_by_time(

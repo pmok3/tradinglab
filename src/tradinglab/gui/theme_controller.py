@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
@@ -19,16 +18,7 @@ from ..constants import (
 from ..rendering import style_axes
 from ._widget_metrics import invalidate_metrics_cache
 from .menu_theme import apply_menu_theme
-
-
-@contextlib.contextmanager
-def _silent_tcl(*extra_excs: type[BaseException]):
-    """Swallow ``tk.TclError`` (plus any ``extra_excs``) for torn-down widgets."""
-    excs = (tk.TclError,) + extra_excs
-    try:
-        yield
-    except excs:
-        pass
+from .native_theme import silent_tcl as _silent_tcl
 
 
 class ThemeController:

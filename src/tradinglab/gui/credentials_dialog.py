@@ -199,12 +199,6 @@ def _visible_fields() -> list[tuple[str, str, bool]]:
     return list(_FIELDS)
 
 
-def _credentials_path():
-    """Resolve the DPAPI blob path lazily so tests can monkeypatch ``paths``."""
-    from .. import paths as _paths
-    return _paths.app_data_dir() / "credentials.dat"
-
-
 # ---------------------------------------------------------------------------
 # Environment priming (called by main() before credentials.get_credentials())
 # ---------------------------------------------------------------------------

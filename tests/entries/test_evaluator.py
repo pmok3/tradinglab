@@ -783,6 +783,33 @@ class TestLifecycle:
         ts3 = datetime(2026, 12, 7, 12, 0, tzinfo=et)
         assert ev.on_tick({"AAPL": _bar(100, 101, 99, 100, ts3)}, ts3) == []
 
+    def test_arm_window_converts_utc_timestamps_to_et(self):
+        """Live scanner-alert path uses a UTC clock; aware UTC timestamps must
+        be converted to ET before comparing against ET HH:MM arm windows."""
+        ev, *_ = _build()
+        s_rth = _strategy(
+            arm_window_start="09:35",
+            arm_window_end="15:30",
+            max_per_symbol=5,
+            block_on_open=False,
+        )
+        # 14:00 EST == 19:00 UTC -> INSIDE 09:35..15:30 ET!
+        ts_1400_est_as_utc = datetime(2026, 12, 7, 19, 0, tzinfo=timezone.utc)
+        assert ev._within_arm_window(s_rth, ts_1400_est_as_utc) is True
+        # 16:00 EST == 21:00 UTC -> OUTSIDE 09:35..15:30 ET!
+        ts_1600_est_as_utc = datetime(2026, 12, 7, 21, 0, tzinfo=timezone.utc)
+        assert ev._within_arm_window(s_rth, ts_1600_est_as_utc) is False
+
+        s_ov = _strategy(
+            arm_window_start="21:00",
+            arm_window_end="03:30",
+            max_per_symbol=5,
+            block_on_open=False,
+        )
+        # 03:00 EST == 08:00 UTC -> INSIDE 21:00..03:30 ET overnight window!
+        ts_0300_est_as_utc = datetime(2026, 12, 7, 8, 0, tzinfo=timezone.utc)
+        assert ev._within_arm_window(s_ov, ts_0300_est_as_utc) is True
+
     def test_close_unsubscribes_tracker(self):
         ev, tracker, *_ = _build()
         # Subscriber count is private; just verify close() is idempotent.

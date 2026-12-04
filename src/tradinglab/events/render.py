@@ -31,7 +31,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from ..core.session_calendar import trade_date
-from ..core.timezones import get_et, to_et
+from ..core.timezones import get_et
 
 # Glyph kind canonical strings (importers may match on these).
 GLYPH_EARNINGS_PAST = "E"
@@ -146,7 +146,8 @@ def _event_date(ts_ms: int) -> date | None:
         return None
     if ts_ms % MS_PER_DAY == 0:
         return dt_utc.date()
-    return to_et(dt_utc).date()
+    et = get_et()
+    return (dt_utc.astimezone(et) if et is not None else dt_utc).date()
 
 
 def _build_day_anchors(candles: Sequence[Any]) -> dict[date, _DayAnchors]:

@@ -40,29 +40,14 @@ mixin import-clean (no back-import of ``tradinglab.app``).
 from __future__ import annotations
 
 import logging
-import tkinter as tk
-from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
+
+from .native_theme import silent_tcl as _silent_tcl
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     pass
 
 logger = logging.getLogger(__name__)
-
-
-@contextmanager
-def _silent_tcl(*extra_excs: type[BaseException]):
-    """Swallow ``tk.TclError`` (and any extra exception classes).
-
-    Mirrors the helper of the same name in ``tradinglab.app``. Used
-    by sandbox-controller delegates so a torn-down widget during
-    teardown doesn't surface in user-facing status messages.
-    """
-    classes: tuple[type[BaseException], ...] = (tk.TclError, *extra_excs)
-    try:
-        yield
-    except classes:  # noqa: BLE001 — surface intentionally
-        pass
 
 
 class ScannerAppMixin:

@@ -196,11 +196,11 @@ def _validate_numeric_bounds(pdef: ParamDef, value: int | float, label: str) -> 
 
 
 def _format_anchor_label(ts: str) -> str:
-    """Mirror of ``indicator_dialog._format_anchor_label``.
+    """Render an ISO ``anchor_ts`` value as a compact ``YYYY-MM-DD HH:MM``.
 
-    Kept local to avoid a circular import (indicator_dialog imports
-    this module). The two implementations MUST stay byte-identical;
-    if you change one, change the other. Tests pin the behaviour.
+    Single canonical helper shared by :mod:`gui._param_widgets` and
+    :mod:`gui.indicator_dialog`. Returns ``"Not set"`` for blank values
+    and falls back to the truncated raw string if ISO parsing fails.
     """
     raw = (ts or "").strip()
     if not raw:

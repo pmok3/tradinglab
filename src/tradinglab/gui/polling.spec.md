@@ -43,9 +43,7 @@ Also hosts the pure scheduler helpers (only caller is here).
   the daily chart's synthetic today-bar can refresh continuously
   from cached intraday data (audit `daily-today-upsample`);
   outside RTH falls through to the standard daily 16:05 path.
-- `_silent_tcl(*extra_excs)` — context manager swallowing
-  `tk.TclError` + extras. Module-local clone to avoid a
-  `gui.polling → app` import cycle.
+- `_silent_tcl(*extra_excs)` — imported from `gui.native_theme.silent_tcl` (single shared Tk teardown guard).
 
 `__all__`: `PollingMixin`, `_compute_fetch_delay_ms`,
 `_market_window_et`, `_next_daily_close_epoch`,

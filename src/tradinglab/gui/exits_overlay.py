@@ -347,13 +347,6 @@ class ExitsOverlay:
         bucket = self._artists.setdefault(desc.position_id, [])
         bucket.append((line, label))
 
-    def _on_evaluator_event(self, event: object) -> None:
-        """Evaluator subscriber callback. Schedules a redraw."""
-        try:
-            self._request_redraw()
-        except Exception:  # noqa: BLE001
-            logger.exception("ExitsOverlay: request_redraw raised")
-
     def _on_position_event(self, event: object, pos: object = None) -> None:
         """:class:`PositionTracker` subscriber callback. Schedules a redraw.
 

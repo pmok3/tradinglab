@@ -12,7 +12,7 @@ Pure renderer-helper that projects an `EventsView` onto a visible-candle window,
 - `build_event_glyphs(view, candles, *, blind=False) -> List[EventGlyph]`.
 
 ## Dependencies
-Internal: `core.session_calendar.trade_date`, `core.timezones.{get_et, to_et}` (record/view inputs remain duck-typed with `getattr` lookups for shape tolerance). External: `datetime`, `math`, `dataclasses`, `typing`, `collections.abc`.
+Internal: `core.session_calendar.trade_date`, `core.timezones.get_et` (record/view inputs remain duck-typed with `getattr` lookups for shape tolerance). External: `datetime`, `math`, `dataclasses`, `typing`, `collections.abc`.
 
 ## Design Decisions
 - **Descriptor list, not artists.** Matplotlib artists built by `gui/sandbox_*` overlay modules; this stays headless.

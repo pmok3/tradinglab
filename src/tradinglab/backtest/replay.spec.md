@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-04
 
-> ⚠ **Tk-coupled module** — imports `tkinter`. The SOLE Tk-coupled
+> ⚠ **Tk-coupled module** — imports `gui.native_theme.silent_tcl` (which wraps `tkinter`). The SOLE Tk-coupled
 > module in `backtest/`; must NEVER be auto-imported from
 > `backtest/__init__.py` or any kernel module.
 

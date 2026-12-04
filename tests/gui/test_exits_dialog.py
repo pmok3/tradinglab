@@ -484,6 +484,16 @@ def test_eod_kill_cutoff_combobox_round_trip(root: tk.Toplevel) -> None:
         dlg._eod_cutoff_var.set("20:00 Pause")
         dlg._on_eod_changed()
         assert dlg.get_draft().eod_kill_cutoff == "pause_2000"
+
+        # Unchecking EOD kill-switch disables cutoff & offset controls; re-checking enables them
+        dlg._eod_var.set(False)
+        dlg._on_eod_changed()
+        assert "disabled" in dlg._eod_cutoff_cb.state()
+        assert "disabled" in dlg._eod_offset_sp.state()
+        dlg._eod_var.set(True)
+        dlg._on_eod_changed()
+        assert "disabled" not in dlg._eod_cutoff_cb.state()
+        assert "disabled" not in dlg._eod_offset_sp.state()
     finally:
         dlg.destroy()
 

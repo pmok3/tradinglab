@@ -100,7 +100,8 @@ harmless.
 ```
 +-- Library ------+-- Editor ----------------------------------------+
 | Name | Kind     |  Header: name / EOD kill-switch + cutoff + offset|
-| Show filter     |  Legs: one _LegFrame per leg                    |
+| Show filter     |    (cutoff & offset disabled when EOD unchecked) |
+| [+ New]         |  Legs: one _LegFrame per leg                    |
 | [+ New]         |    each leg owns _TriggerRow children            |
 | [+ Bracket]     |  OCO Groups: leg chips + cancel_on dropdowns    |
 | [Delete]        |                                                  |

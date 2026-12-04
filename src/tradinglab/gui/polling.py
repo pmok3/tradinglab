@@ -35,7 +35,6 @@ Mixin rules (see decomposition plan):
 
 from __future__ import annotations
 
-import contextlib
 import datetime as _dt
 import queue
 import time
@@ -46,6 +45,7 @@ from ..constants import interval_minutes, is_intraday
 from ..core.view_intent import ViewMode
 from ..data import DATA_SOURCES
 from ..data.stream_controller import StreamMutation
+from .native_theme import silent_tcl as _silent_tcl
 
 # Adaptive live-tick repaint coalescing (audit ``tick-repaint-coalesce``).
 # A sub-minute LEVELONE stream (Schwab) can enqueue many ticks/second; the
@@ -60,23 +60,6 @@ from ..data.stream_controller import StreamMutation
 _TICK_PAINT_MIN_INTERVAL_MS = 33     # ~30 fps ceiling on repaint frequency
 _TICK_PAINT_MAX_INTERVAL_MS = 250    # ~4 fps floor under a heavy paint load
 _TICK_PAINT_INTERVAL_FACTOR = 1.5    # headroom over the measured paint cost
-
-
-# ---------------------------------------------------------------------------
-# Local ``_silent_tcl`` clone.
-#
-# Mirrors the same-named helper in :mod:`tradinglab.app` and
-# :mod:`tradinglab.backtest.replay`. Kept module-local rather than
-# shared to avoid a ``gui.polling`` → ``app`` import cycle (the mixin
-# is imported BY app during class-creation time).
-# ---------------------------------------------------------------------------
-@contextlib.contextmanager
-def _silent_tcl(*extra_excs: type[BaseException]):
-    excs = (tk.TclError,) + extra_excs
-    try:
-        yield
-    except excs:
-        pass
 
 
 # ---------------------------------------------------------------------------

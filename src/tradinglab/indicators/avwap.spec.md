@@ -5,7 +5,7 @@ Last updated: 2026-12-04
 ## Purpose
 Anchored Volume-Weighted Average Price. Cumulates
 `Σ(price·volume) / Σ(volume)` from a user-chosen anchor bar instead of
-resetting at each session like `vwap.py`. Works on every interval
+resetting at each session like `vwap.py` (reuses `vwap._price_arr`). Works on every interval
 (1m → 1mo); supports optional ±1σ / ±2σ bands via Welford weighted
 variance. Overlay on price axis. Anchor is picked via the dialog's
 "Pick Anchor…" button (see `gui/indicator_dialog.py`,

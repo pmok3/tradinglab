@@ -3039,25 +3039,6 @@ def _format_number(v: Any) -> str:
     return f"{f:g}"
 
 
-def _coerce_paramdef_value(pdef: Any, raw: Any) -> Any:
-    kind = getattr(pdef, "kind", "str")
-    if kind == "int":
-        try:
-            return int(float(raw))
-        except (TypeError, ValueError):
-            return pdef.default
-    if kind == "float":
-        try:
-            return float(raw)
-        except (TypeError, ValueError):
-            return pdef.default
-    if kind == "bool":
-        return bool(raw)
-    if kind == "choice":
-        return raw if raw in pdef.choices else pdef.default
-    return raw
-
-
 def _applicability_text_for_ref(
     ref: FieldRef,
     data_status_provider: Callable[[FieldRef], tuple[bool, str]] | None = None,

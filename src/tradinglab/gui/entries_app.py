@@ -429,15 +429,6 @@ class EntriesAppMixin:
             pending_position_id, getattr(strategy, "id", "?"),
         )
 
-    def _on_entries_library_changed(self, *_args) -> None:
-        """Library mutation callback → refresh the tab."""
-        tab = getattr(self, "_entries_tab", None)
-        if tab is not None:
-            try:
-                tab.refresh()
-            except (tk.TclError, AttributeError):
-                pass
-
     # ------------------------------------------------------------------
     # Teardown
     # ------------------------------------------------------------------

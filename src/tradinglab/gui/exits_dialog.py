@@ -629,7 +629,14 @@ class ExitsDialog(BaseEditorDialog):
             return
         self._draft.name = self._name_var.get()
 
+    def _sync_eod_controls(self) -> None:
+        """Enable EOD cutoff/offset controls only when a draft has EOD enabled."""
+        enabled = self._draft is not None and bool(self._eod_var.get())
+        self._eod_cutoff_cb.configure(state="readonly" if enabled else "disabled")
+        self._eod_offset_sp.configure(state="normal" if enabled else "disabled")
+
     def _on_eod_changed(self) -> None:
+        self._sync_eod_controls()
         if self._draft is None:
             return
         self._draft.eod_kill_switch = bool(self._eod_var.get())
@@ -657,6 +664,7 @@ class ExitsDialog(BaseEditorDialog):
             self._eod_var.set(True)
             self._eod_cutoff_var.set(_EOD_CUTOFF_LABELS[EOD_KILL_CUTOFF_RTH])
             self._eod_offset_var.set(5)
+            self._sync_eod_controls()
             self._add_leg_btn.state(["disabled"])
             self._add_oco_btn.state(["disabled"])
             return
@@ -671,6 +679,7 @@ class ExitsDialog(BaseEditorDialog):
             )
         )
         self._eod_offset_var.set(self._draft.eod_offset_min)
+        self._sync_eod_controls()
         for leg in self._draft.legs:
             frame = _LegFrame(self._legs_inner, leg=leg, dialog=self)
             frame.pack(fill="x", pady=2)

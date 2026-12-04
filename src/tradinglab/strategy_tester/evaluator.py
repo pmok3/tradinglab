@@ -377,39 +377,6 @@ def _find_last_bar_matching(
     return int(hits[-1])
 
 
-def _find_last_rth_bar_at_or_before(
-    bars,
-    idx_inclusive: int,
-    *,
-    rth_mask: np.ndarray | None = None,
-) -> int:
-    """Return the index of the last regular-session bar at or before
-    ``idx_inclusive``, or ``-1`` if no such bar exists in the range
-    ``[0, idx_inclusive]``.
-
-    "Regular session" = Mon-Fri AND 09:30 ≤ ET time ≤ 16:00. Used by the
-    ``eod_kill_switch`` paths to ensure synthetic flatten fills land on a
-    real RTH bar (NOT a postmarket bar at e.g. 19:55 ET) — otherwise the
-    P&L is computed against an extended-hours price that can diverge
-    significantly from the regular-session close.
-
-    Pass a precomputed ``rth_mask`` (from :func:`_compute_et_arrays`) to
-    skip the per-bar zoneinfo walk — the main evaluator loop does this.
-    The slow fallback (no mask) is retained for callers that don't have
-    one cached and for backward compatibility with existing tests.
-    """
-    if idx_inclusive < 0:
-        return -1
-    if rth_mask is not None:
-        return _find_last_bar_matching(idx_inclusive, rth_mask)
-    for j in range(idx_inclusive, -1, -1):
-        ts = int(bars.ts[j])
-        et_dt = _bar_ts_to_et(ts)
-        if _is_regular_session(et_dt):
-            return j
-    return -1
-
-
 def _normalize_intervals(
     node: _ScannerGroup | _ScannerCondition,
     interval: str,

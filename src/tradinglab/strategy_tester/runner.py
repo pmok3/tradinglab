@@ -55,7 +55,7 @@ from ..constants import is_intraday
 from ..core.lru_dict import LRUDict
 from ..core.params_key import freeze_params
 from ..core.session_calendar import trade_date as _et_trade_date
-from ..core.timezones import utc_now_compact, utc_now_iso
+from ..core.timezones import get_et, utc_now_compact, utc_now_iso
 from ..entries.model import EntryStrategy
 from ..exits.model import ExitStrategy
 from ..models import Candle
@@ -870,9 +870,20 @@ def run(
     dependency_warmup_days = dict(strategy_plan.dependency_warmup_days)
     if warmup_calendar_days > 0:
         fetch_start_date = start_date - _dt.timedelta(days=warmup_calendar_days)
-        active_dt = _dt.datetime.combine(
-            start_date, _dt.time.min, tzinfo=_dt.timezone.utc
-        )
+        et = get_et()
+        if is_intraday(cfg.interval) and et is not None:
+            # Canonical 23/5 start of ``start_date`` is (start_date - 1d) 21:00 ET
+            # (Sunday 21:00 ET for Monday; prevents prior-day 19:00-19:55 EST bars
+            # past UTC midnight from leaking out of warmup into the active window).
+            active_dt = _dt.datetime.combine(
+                start_date - _dt.timedelta(days=1),
+                _dt.time(21, 0),
+                tzinfo=et,
+            )
+        else:
+            active_dt = _dt.datetime.combine(
+                start_date, _dt.time.min, tzinfo=_dt.timezone.utc
+            )
         warmup_until_ts: int | None = int(active_dt.timestamp())
     else:
         fetch_start_date = start_date

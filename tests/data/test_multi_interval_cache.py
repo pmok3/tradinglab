@@ -284,3 +284,44 @@ def test_stats_returns_sane_counters():
     assert s["inflight"] == 0
     # 5m buffer: 3 historical + 1 forming = 4. 1m buffer: 1 = 1. Total 5.
     assert s["candles_total"] == 5
+
+
+def test_resampler_uses_23_5_session_segments_and_ignores_pause_ticks():
+    """Higher-TF fan-out must split 1h buckets at 09:30 ET RTH open (not mix
+    09:00-09:29 extended with 09:30-09:59 regular) and silently ignore ticks
+    falling inside the 20:00-21:00 ET daily maintenance pause."""
+    from tradinglab.core.timezones import get_et
+
+    et = get_et()
+    seed = [
+        Candle(
+            date=datetime(2026, 12, 7, 8, 0, tzinfo=et),
+            open=99.0, high=100.0, low=98.0, close=99.5, volume=500,
+            session="extended",
+        )
+    ]
+    cache = MultiIntervalCache()
+    cache.set_bars("AAPL", "1h", seed)
+
+    # Push 09:25 extended then 09:30 regular -> must split into 09:00 ext + 09:30 reg
+    cache.on_1m_tick(
+        "AAPL",
+        Candle(datetime(2026, 12, 7, 9, 25, tzinfo=et), 100, 101, 99, 100, 100, "extended"),
+        forming=False,
+    )
+    cache.on_1m_tick(
+        "AAPL",
+        Candle(datetime(2026, 12, 7, 9, 30, tzinfo=et), 101, 102, 100, 101, 200, "regular"),
+        forming=False,
+    )
+    # Push an out-of-session pause tick (20:30 ET) -> must not crash or corrupt 1h buffer
+    cache.on_1m_tick(
+        "AAPL",
+        Candle(datetime(2026, 12, 7, 20, 30, tzinfo=et), 101, 102, 100, 101, 50, "extended"),
+        forming=False,
+    )
+    candles_1h = cache._candles[("AAPL", "1h")]
+    hhmm = [(c.date.hour, c.date.minute) for c in candles_1h]
+    assert (9, 0) in hhmm
+    assert (9, 30) in hhmm
+    assert (20, 0) not in hhmm and (20, 30) not in hhmm

@@ -85,6 +85,7 @@ from typing import Any
 from ..core.risk_gate import AllowAllRiskGate, RiskGate
 from ..core.session_calendar import trade_date
 from ..core.thread_guard import require_tk_thread
+from ..core.timezones import get_et
 from ..exits.model import OrderSide
 from ..positions.model import Position, PositionEvent, PositionEventKind
 from ..positions.tracker import PositionTracker
@@ -166,10 +167,6 @@ def _parse_hhmm(s: str) -> dtime | None:
         return dtime(int(h), int(m))
     except Exception:
         return None
-
-
-class _ArmModalRequest:
-    """Sentinel marker used in audit metadata when no on_fill_exit_ids."""
 
 
 class EntryEvaluator:
@@ -1004,10 +1001,18 @@ class EntryEvaluator:
         end = _parse_hhmm(strategy.arm_window_end)
         if start is None or end is None:
             return True
-        local_t = ts.timetz().replace(tzinfo=None) if ts.tzinfo else ts.time()
+        # Aware timestamps (e.g. UTC from self._clock() in _on_scan_results)
+        # are normalized to ET so comparisons match the ET HH:MM contract;
+        # naive timestamps are treated as already in ET wall-clock.
+        if ts.tzinfo is not None:
+            et = get_et()
+            et_ts = ts.astimezone(et) if et is not None else ts
+        else:
+            et_ts = ts
+        local_t = et_ts.time().replace(tzinfo=None)
         if start <= end:
             return start <= local_t <= end
-        # Window wraps midnight (rare; keep behavior intuitive).
+        # Window wraps midnight (23/5 overnight window, e.g. 21:00 -> 03:30 ET).
         return local_t >= start or local_t <= end
 
     def _has_existing_open_position(self, strategy_id: str, symbol: str) -> bool:

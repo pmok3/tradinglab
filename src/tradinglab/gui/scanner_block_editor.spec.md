@@ -1,6 +1,6 @@
 # gui/scanner_block_editor.py — spec
 
-Last updated: 2026-09-14
+Last updated: 2026-12-04
 
 ## Mapped width and responsive rows
 

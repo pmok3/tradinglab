@@ -70,6 +70,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..core.bars_buffer import BarsBuffer
+from ..core.bars_registry import _Fingerprint, _fingerprint
 from ..models import Candle
 from .engine import (
     EvaluationContext,
@@ -349,31 +350,7 @@ def _default_workers() -> int:
 # Fingerprint shape: ``(id_of_list, length, last_ts_ns, last_open,
 # last_high, last_low, last_close, last_volume)``. Cheap to compute,
 # sufficient to detect every meaningful change a same-length tick can
-# carry — including forming-bar updates that change volume / high /
-# low without affecting close (RVOL, ATR, key-bar all care). List
-# replacement (id changes) and length growth are detected by the
-# first two fields alone. Empty lists fingerprint to all-zeros.
-_Fingerprint = tuple[int, int, int, float, float, float, float, float]
-
-
-def _fingerprint(candles: Sequence[Candle]) -> _Fingerprint:
-    n = len(candles)
-    if n == 0:
-        return (0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    last = candles[-1]
-    try:
-        ts_ns = int(last.date.timestamp() * 1_000_000_000)
-    except (AttributeError, OSError, ValueError):
-        ts_ns = 0
-    def _f(name: str) -> float:
-        try:
-            return float(getattr(last, name))
-        except (AttributeError, TypeError, ValueError):
-            return 0.0
-    return (
-        id(candles), n, ts_ns,
-        _f("open"), _f("high"), _f("low"), _f("close"), _f("volume"),
-    )
+# carry — imported from ``core.bars_registry`` (single source of truth).
 
 
 def _prefix_match(

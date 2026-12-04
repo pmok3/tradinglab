@@ -381,3 +381,59 @@ def test_testconfig_warmup_override_roundtrip() -> None:
     del payload["warmup_override_days"]
     cfg_legacy = TestConfig.from_dict(payload)
     assert cfg_legacy.warmup_override_days is None
+
+
+def test_runner_23_5_intraday_warmup_cutoff_aligns_to_2100_et_not_utc_midnight() -> None:
+    """When start_date is Tuesday 2026-12-08 with warmup_override_days=1:
+    * Monday 2026-12-07 19:05..19:55 EST (= Tuesday 00:05..00:55 UTC!) belongs
+      to Monday's WARMUP trade_date and must NOT fill trades.
+    * Monday 2026-12-07 21:00 EST (= Tuesday 02:00 UTC) opens Tuesday's
+      active trade_date and MUST be eligible to fill.
+    """
+    mon_evening = [
+        Candle(datetime(2026, 12, 7, 19, 5, tzinfo=_ET), 100.0, 101.0, 99.0, 100.0, 1000, "extended"),
+        Candle(datetime(2026, 12, 7, 19, 15, tzinfo=_ET), 100.5, 101.5, 99.5, 100.5, 1000, "extended"),
+        Candle(datetime(2026, 12, 7, 19, 55, tzinfo=_ET), 101.0, 102.0, 100.0, 101.0, 1000, "extended"),
+    ]
+    tue_open = [
+        Candle(datetime(2026, 12, 7, 21, 0, tzinfo=_ET), 102.0, 103.0, 101.0, 102.0, 1000, "extended"),
+        Candle(datetime(2026, 12, 7, 21, 15, tzinfo=_ET), 103.0, 104.0, 102.0, 103.0, 1000, "extended"),
+        Candle(datetime(2026, 12, 8, 9, 30, tzinfo=_ET), 104.0, 105.0, 103.0, 104.0, 1000, "regular"),
+    ]
+    all_bars = mon_evening + tue_open
+
+    entry = _market_entry()
+    entry.arm_window_start = ""
+    entry.arm_window_end = ""
+
+    cfg = TestConfig(
+        entry_strategy_id="e1",
+        exit_strategy_id="x1",
+        universe=UniverseSpec(kind=UniverseKind.SYMBOLS, symbols=("TST",)),
+        start_date="2026-12-08",
+        end_date="2026-12-08",
+        interval="15m",
+        starting_cash=100_000.0,
+        cost_model=CostModel(slippage_bps=0.0),
+        date_preset=DatePreset.CUSTOM,
+        include_extended_hours=True,
+        warmup_override_days=1,
+    )
+    result = run_test(
+        cfg,
+        candles_fetcher=lambda _s, _iv: list(all_bars),
+        entry_loader=lambda _id: entry,
+        exit_loader=lambda _id: _stop_exit(),
+        max_workers=1,
+    )
+    import tradinglab.strategy_tester.storage as storage  # noqa: PLC0415
+
+    per_sym = storage.load_session_result_for_symbol(result.run_dir, "TST")
+    assert per_sym is not None
+    assert per_sym.fills, "expected a fill on Tuesday's 23/5 active bars"
+    tue_2100_open_ts = int(datetime(2026, 12, 7, 21, 0, tzinfo=_ET).timestamp())
+    for fill in per_sym.fills:
+        assert int(fill.fill_ts) >= tue_2100_open_ts, (
+            f"warmup leak: fill at {datetime.fromtimestamp(fill.fill_ts, _ET)} "
+            f"landed before Tuesday trade_date open (Mon 21:00 ET)"
+        )

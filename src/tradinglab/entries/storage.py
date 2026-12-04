@@ -12,7 +12,6 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..core.io_helpers import atomic_write_json
 from ..core.json_collection_store import JsonObjectStore
 from ..disk_cache import _cache_dir
 from .model import EntryStrategy, validate_strategy
@@ -56,11 +55,6 @@ class BrokenStrategy:
     raw_json: str | None = None
 
 
-def _atomic_write_json(path: Path, obj) -> None:
-    """Back-compat shim. Prefer ``core.io_helpers.atomic_write_json``."""
-    atomic_write_json(path, obj, sort_keys=True)
-
-
 def _validate(strategy: EntryStrategy) -> None:
     errs = validate_strategy(strategy)
     if errs:
@@ -81,29 +75,8 @@ _STORE: JsonObjectStore[EntryStrategy] = JsonObjectStore(
 )
 
 
-# ---------------------------------------------------------------------------
-# Path helpers (preserved for back-compat with anything that imported them)
-# ---------------------------------------------------------------------------
-
-
 def _path_for(strategy_id: str, *, root: Path | None = None) -> Path:
     return _STORE.path_for(strategy_id, root=root)
-
-
-def _index_path(*, root: Path | None = None) -> Path:
-    return _STORE.index_path(root=root)
-
-
-def _load_index(*, root: Path | None = None) -> dict[str, str]:
-    return _STORE.load_index(root=root)
-
-
-def _save_index(index: dict[str, str], *, root: Path | None = None) -> None:
-    _STORE.save_index(index, root=root)
-
-
-def _refresh_index(*, root: Path | None = None) -> dict[str, str]:
-    return _STORE.refresh_index(root=root)
 
 
 # ---------------------------------------------------------------------------

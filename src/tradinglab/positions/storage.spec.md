@@ -1,6 +1,6 @@
 # positions/storage.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 Atomic JSON persistence for two artefacts under `<cache_dir>/positions/`:

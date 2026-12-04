@@ -63,7 +63,7 @@ class EvaluatorStats:
 
 1. `enabled` (config; enforced at `arm()`).
 2. `armed` (runtime).
-3. `arm_window` (ET; supports midnight-wrapping 23/5 windows when `arm_window_start > arm_window_end`).
+3. `arm_window` (ET; tz-aware timestamps such as the UTC clock in `_on_scan_results` are converted to ET via `core.timezones.get_et`; supports midnight-wrapping 23/5 windows when `arm_window_start > arm_window_end`).
 4. `position_already_open_policy == BLOCK` + open position exists for
    the (strategy, symbol).
 5. Per-(strategy, symbol) cooldown.

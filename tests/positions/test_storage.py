@@ -136,3 +136,14 @@ def test_load_trail_state_rejects_future_schema(isolated_cache_dir):
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(raw), encoding="utf-8")
     assert storage.load_trail_state() == {}
+
+
+@pytest.mark.parametrize("bad_version", ["not-an-int", None, {"nested": 1}])
+def test_load_trail_state_lenient_on_malformed_schema_version(
+    isolated_cache_dir, bad_version,
+):
+    raw = {"schema_version": bad_version, "trail": {"p1": {"hwm": 100.0}}}
+    p = storage.trail_state_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(raw), encoding="utf-8")
+    assert storage.load_trail_state() == {}

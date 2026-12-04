@@ -1,13 +1,14 @@
 # gui/native_theme.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 
-Centralizes dark/light theming for classic Tk widgets that are not reached by the global `ttk.Style` sweep.
+Centralizes dark/light theming for classic Tk widgets that are not reached by the global `ttk.Style` sweep, plus the shared `silent_tcl` teardown guard.
 
 ## Public API
 
+- `silent_tcl(*extra_excs: type[BaseException])` — context manager swallowing `tk.TclError` (and optional extra exception classes) for best-effort widget/var calls during Tk teardown. Single canonical definition shared by `app.py`, `gui/{polling,scanner_app,theme_controller}.py`, and `backtest/{replay,sandbox_app_methods}.py`.
 - `current_theme(owner: Any) -> dict` — resolves the active theme dict for `owner`. **Walks the Tk widget `master` chain** looking for the first ancestor that exposes `_theme_ctrl` (typically ChartApp at the root), so a deeply-nested dialog (e.g. the color picker opened from inside an IndicatorDialog opened from ChartApp) still picks up the root ChartApp's active theme without every intermediate Toplevel re-exposing the controller. Fallback order if no `_theme_ctrl` is reachable: `owner.dark_var` → `owner._dark_mode` → `LIGHT_THEME`. Walk is hard-capped at 64 hops (paranoia) and uses `getattr` everywhere so non-Tk owners (test stubs, `SimpleNamespace`) still work.
 - `apply_listbox_theme(widget: tk.Listbox, theme: dict) -> None` — paints `tk.Listbox` with `tree_bg`, `tree_fg`, `spine`, removes the native border, and sets a one-pixel themed focus ring.
 - `apply_text_theme(widget: tk.Text, theme: dict) -> None` — paints `tk.Text` with `ax_bg`, `text`, `spine`, themed insertion/selection colors, no native border, and a one-pixel themed focus ring.

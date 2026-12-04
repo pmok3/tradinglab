@@ -281,3 +281,25 @@ def test_negative_pre_1970_and_overflow_event_timestamps_do_not_crash():
     glyphs = build_event_glyphs(view, candles, blind=False)
     assert len(glyphs) == 1
     assert glyphs[0].bar_index == 0
+
+
+def test_intraday_timestamped_event_resolves_to_et_wall_date():
+    """Intraday-timestamped events (ts_ms % MS_PER_DAY != 0) convert UTC to ET
+    wall date rather than passing a datetime to to_et(epoch_seconds)."""
+    from tradinglab.core.timezones import get_et
+    from tradinglab.models import Candle
+
+    et = get_et()
+    candles = [
+        Candle(_dt.datetime(2026, 12, 7, 9, 30, tzinfo=et), 100, 101, 99, 100, 1000, "regular"),
+        Candle(_dt.datetime(2026, 12, 7, 16, 0, tzinfo=et), 102, 103, 101, 102, 500, "extended"),
+    ]
+    # Mon Dec 7 19:30 EST == Tue Dec 8 00:30 UTC (non-midnight UTC!) -> Mon Dec 7 ET!
+    ev_ts_ms = int(_dt.datetime(2026, 12, 8, 0, 30, tzinfo=_dt.timezone.utc).timestamp() * 1000)
+    view = EventsView(past_earnings=[
+        EarningsRecord(ts=ev_ts_ms, symbol="X", when="AMC",
+                       eps_estimate=1.0, eps_actual=1.5, source="t"),
+    ])
+    glyphs = build_event_glyphs(view, candles, blind=False)
+    assert len(glyphs) == 1
+    assert glyphs[0].bar_index == 1  # Mon 16:00 ET AMC anchor

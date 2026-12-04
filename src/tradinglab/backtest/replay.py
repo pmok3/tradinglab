@@ -39,10 +39,8 @@ review (Q13), per-trade screenshot capture (Q14), setup-tag taxonomy.
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import datetime as _dt
-import tkinter as tk
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +48,7 @@ from typing import Any
 
 import numpy as _np
 
+from ..gui.native_theme import silent_tcl as _silent_tcl
 from .aggregation import aggregate as _aggregate
 from .aggregation import divides_evenly, interval_minutes
 from .bars import from_candles
@@ -65,24 +64,6 @@ from .orders import Order, Side
 from .replay_events import EventsControllerMixin
 from .session import SessionResult, SessionSpec
 from .tags import TagStore
-
-
-@contextlib.contextmanager
-def _silent_tcl(*extra_excs: type[BaseException]):
-    """Swallow ``tk.TclError`` (plus any ``extra_excs``) — narrow guard
-    for app callbacks during replay because the ChartApp's Tk widgets
-    may already be torn down at app-close time. Replaces the
-    boilerplate ``try: ...; except tk.TclError: pass`` blocks that
-    otherwise dot every controller method that touches the GUI.
-
-    Pass extra exception types for sites that historically also
-    swallowed e.g. ``AttributeError`` from a missing app attribute.
-    """
-    excs = (tk.TclError,) + extra_excs
-    try:
-        yield
-    except excs:
-        pass
 
 
 def _candles_match(a: list[Any], b: list[Any]) -> bool:

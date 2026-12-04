@@ -12,7 +12,7 @@ in **two modes behind one window**:
 
 * **Replay** — launched from the Sandbox menu while a session is active,
   driven by `controller.clock_ts()`, priced from cached bars via
-  `SessionPriceSource`.
+  `SessionPriceSource` (legacy `_default_price_source` shim retired).
 * **Live** — launched from View → Live Market Heatmap, driven by the
   wall clock, priced from a streaming quote feed via `QuotePriceSource`
   with the bar path as fallback.

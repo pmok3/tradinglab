@@ -125,11 +125,6 @@ def strategy_path(strategy_id: str) -> Path:
     return _STORE.path_for(strategy_id)
 
 
-def _atomic_write_json(path: Path, payload: dict) -> None:
-    """Back-compat shim. Prefer :func:`core.io_helpers.atomic_write_json`."""
-    atomic_write_json(path, payload)
-
-
 # ---------------------------------------------------------------------------
 # Save / load
 # ---------------------------------------------------------------------------

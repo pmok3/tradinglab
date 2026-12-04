@@ -1,6 +1,6 @@
 # `backtest/sandbox_app_methods.py` — Sandbox thin-delegator mixin
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 

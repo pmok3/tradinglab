@@ -1,6 +1,6 @@
 # scanner/runner.py — spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-04
 
 ## Purpose
 

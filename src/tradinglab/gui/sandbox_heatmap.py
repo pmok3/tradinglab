@@ -590,21 +590,6 @@ def _fmt_age(seconds: float) -> str:
     return f"{int(s / 3600)}h"
 
 
-def _default_price_source(
-    symbol: str, clock_ts: int, *, source: str = "yfinance", interval: str = "1d"
-) -> tuple[float | None, float | None]:
-    """Deprecated shim — see :class:`SessionPriceSource`.
-
-    Kept only so any out-of-tree caller keeps importing; it now delegates
-    to a one-shot :class:`SessionPriceSource` rather than the old
-    daily-bar lookup, which leaked the in-progress session's settled
-    close into a mid-session replay clock.
-    """
-    src = SessionPriceSource(source=source, interval=interval)
-    src.build([symbol], clock_ts)
-    return src(symbol, clock_ts)
-
-
 # ---------------------------------------------------------------------------
 # Window
 # ---------------------------------------------------------------------------

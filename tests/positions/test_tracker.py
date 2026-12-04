@@ -227,8 +227,25 @@ def test_edit_refuses_sandbox_position(tracker):
 
 def test_edit_rejects_negative_qty(tracker):
     p = tracker.open(symbol="AAPL", side="long", qty=10, price=175, source="manual")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=">= 0"):
         tracker.edit(p.id, qty_open=-1)
+
+
+def test_edit_qty_to_zero_emits_close_and_auto_unbinds_strategy(tracker):
+    p = tracker.open(
+        symbol="AAPL", side="long", qty=10, price=175,
+        source="manual", strategy_id="strat-1",
+    )
+    events: list[PositionEvent] = []
+    tracker.subscribe(lambda ev, pos: events.append(ev))
+    tracker.edit(p.id, qty_open=0)
+    assert p.qty_open == 0.0
+    assert not p.is_open
+    assert p.strategy_id is None
+    kinds = [e.kind for e in events]
+    assert PositionEventKind.EDIT in kinds
+    assert PositionEventKind.CLOSE in kinds
+    assert PositionEventKind.STRATEGY_UNBIND in kinds
 
 
 # ---- subscriber re-entrancy ------------------------------------------------

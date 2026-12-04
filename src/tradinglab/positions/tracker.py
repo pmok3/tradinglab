@@ -393,15 +393,34 @@ class PositionTracker:
             if last_price <= 0:
                 raise ValueError("last_price must be > 0")
             pos.last_price = float(last_price)
+        when = _now()
         self._enqueue(PositionEvent(
             position_id=position_id,
             kind=PositionEventKind.EDIT,
-            ts=_now(),
+            ts=when,
             meta={
                 "before": {"qty_open": before[0], "avg_entry_price": before[1], "last_price": before[2]},
                 **(dict(meta or {})),
             },
         ), pos)
+        if before[0] > 0.0 and pos.qty_open == 0.0:
+            self._enqueue(PositionEvent(
+                position_id=position_id,
+                kind=PositionEventKind.CLOSE,
+                ts=when,
+                qty=before[0],
+                price=pos.last_price,
+                meta={"reason": "manual_edit_zero"},
+            ), pos)
+            if pos.strategy_id is not None:
+                sid = pos.strategy_id
+                pos.strategy_id = None
+                self._enqueue(PositionEvent(
+                    position_id=position_id,
+                    kind=PositionEventKind.STRATEGY_UNBIND,
+                    ts=when,
+                    meta={"strategy_id": sid, "reason": "position_closed"},
+                ), pos)
         self._drain()
         return pos
 

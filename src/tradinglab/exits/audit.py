@@ -120,19 +120,6 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return read_jsonl(path, default=[], log=LOG, log_label="audit log") or []
 
 
-def _tail_jsonl(path: Path, n: int) -> list[dict[str, Any]]:
-    """Return the last ``n`` records from a JSONL file (oldest-first)."""
-    if n <= 0 or not path.exists():
-        return []
-    # We could seek-from-end for huge files, but daily exit-audit files
-    # are tiny (kilobytes). Reading the whole file is simpler and fully
-    # tolerates partial trailing lines via ``_read_jsonl``.
-    records = _read_jsonl(path)
-    if len(records) <= n:
-        return records
-    return records[-n:]
-
-
 @dataclass
 class AuditLog:
     """Append-only JSONL audit log with day rotation.

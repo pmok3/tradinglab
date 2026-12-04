@@ -111,7 +111,12 @@ def load_trail_state() -> dict[str, Any]:
     data = _read_json(trail_state_path())
     if data is None:
         return {}
-    if int(data.get("schema_version", 1)) > SCHEMA_VERSION:
+    try:
+        version = int(data.get("schema_version", 1))
+    except (TypeError, ValueError):
+        LOG.warning("positions.storage: trail_state.json has malformed schema_version")
+        return {}
+    if version > SCHEMA_VERSION:
         LOG.warning("positions.storage: trail_state.json schema_version too new")
         return {}
     trail = data.get("trail", {})

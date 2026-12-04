@@ -138,7 +138,7 @@ class MultiIntervalCache:
             # Daily+ keys legitimately have no resampler — they stay
             # historical-only.
             if interval in self._supported and key not in self._resamplers:
-                self._resamplers[key] = BarResampler(interval)
+                self._resamplers[key] = BarResampler(interval, session_segments=True)
             if key in self._inflight:
                 return None
             if self._fetch_history is None:
@@ -170,7 +170,7 @@ class MultiIntervalCache:
                 and interval in self._supported
                 and key not in self._resamplers
             ):
-                self._resamplers[key] = BarResampler(interval)
+                self._resamplers[key] = BarResampler(interval, session_segments=True)
 
     def on_1m_tick(
         self, symbol: str, candle: Candle, *, forming: bool
@@ -280,7 +280,12 @@ class MultiIntervalCache:
         keys = [k for k in self._resamplers if k[0] == symbol]
         for key in keys:
             resampler = self._resamplers[key]
-            events = resampler.on_1m_tick(candle, forming=forming)
+            try:
+                events = resampler.on_1m_tick(candle, forming=forming)
+            except ValueError:
+                # Out-of-session tick (e.g. 20:00-21:00 ET daily pause or weekend)
+                # is ignored cleanly rather than aborting live fan-out.
+                continue
             buf = self._buffers.get(key)
             if buf is None:
                 # Buffer not backfilled yet; resampler state still
@@ -288,24 +293,13 @@ class MultiIntervalCache:
                 continue
             candles = self._candles.setdefault(key, [])
             for ev in events:
-                if ev.closed:
-                    snap = _copy(ev.candle)
-                    if candles and candles[-1].date == ev.candle.date:
-                        # Closing a bucket whose forming row was
-                        # already in the buffer — promote in place.
-                        buf.update_last(snap)
-                        candles[-1] = snap
-                    else:
-                        buf.append(snap)
-                        candles.append(snap)
+                snap = _copy(ev.candle)
+                if candles and candles[-1].date == ev.candle.date:
+                    buf.update_last(snap)
+                    candles[-1] = snap
                 else:
-                    snap = _copy(ev.candle)
-                    if candles and candles[-1].date == ev.candle.date:
-                        buf.update_last(snap)
-                        candles[-1] = snap
-                    else:
-                        buf.append(snap)
-                        candles.append(snap)
+                    buf.append(snap)
+                    candles.append(snap)
 
 
 def _copy(c: Candle) -> Candle:

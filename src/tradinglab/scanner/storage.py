@@ -71,17 +71,6 @@ def scans_dir() -> Path:
     return d
 
 
-def _atomic_write_json(path: Path, payload: dict) -> None:
-    """Back-compat shim. Prefer ``core.io_helpers.atomic_write_json``.
-
-    The generic store writes with ``sort_keys=True``; this shim
-    preserves the historical scanner default (``indent=2``,
-    ``sort_keys=False``, ``ensure_ascii=False``) for any caller that
-    imported the private name directly.
-    """
-    atomic_write_json(path, payload)
-
-
 def _from_dict_checked(d: Any) -> ScanDefinition:
     """``ScanDefinition.from_dict`` + future-schema refusal.
 
