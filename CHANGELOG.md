@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.6.5] - 2026-12-04
+
+Adds the built-in **Ichimoku Cloud** indicator, inline **Schwab browser
+sign-in** inside Credentials, and **VIXEQ** in the Quant market-internals
+tab, while retiring **ChartStack** and hardening live streaming and
+dialog layouts across every screen size.
+
+### Added
+
+- **Ichimoku Cloud indicator.** Causal Tenkan-sen, Kijun-sen, Senkou Span
+  A/B cloud fills, and Chikou Span with projected forward chart space,
+  compact readouts, persisted fill controls, and ratio-chart compatibility.
+- **Schwab browser sign-in in Tools → Configure Credentials → Schwab.**
+  Launches the system browser on demand, captures the OAuth redirect over a
+  temporary loopback HTTPS listener (with manual paste-back fallback),
+  keeps encrypted token persistence, and reconciles streams without a
+  restart.
+- **`VIXEQ` index shorthand and Quant row.** `VIXEQ` (Cboe S&P 500
+  Constituent Volatility) resolves per source (`^VIXEQ` on yfinance,
+  `$VIXEQ` on Schwab, `I:VIXEQ` on Polygon) and appears in the Quant side
+  tab's volatility group.
+
+### Changed
+
+- **ChartStack removed.** Retired the ChartStack mini-chart sidebar, its
+  settings dialog, View menu cascade, `Ctrl+\`` shortcut, and sandbox
+  lockstep hooks, simplifying the main window to a 2-pane `[Chart |
+  Notebook]` layout.
+- **Hardened live streaming and Schwab transport.** Serialized shared
+  Schwab socket ownership, protected startup/reconnect 1m snapshots until
+  authoritative `closed` bars arrive, added bounded correction resampling
+  with reconciliation debt before polling takeover, and merged retained
+  stream bars safely when delayed REST history arrives.
+
+### Fixed
+
+- **Responsive dialog and main-window sizing.** Standardized form width
+  sizing and measured action-row wrapping across modals and main-window
+  tabs so controls stay reachable at minimum window widths and enlarged
+  font sizes.
+
 ## [0.6.4] - 2026-08-28
 
 Replay stops being a single-chart exercise. A sandbox bar now advances the
