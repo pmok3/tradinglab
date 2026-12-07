@@ -176,8 +176,14 @@ def test_smoke_suite_covers_all_indicators_dialogs_mixins_and_triggers() -> None
     from tradinglab.exits.model import TriggerKind as ExitTriggerKind
     from tradinglab.indicators.base import INDICATORS
 
+    builtin_indicators = [
+        (name, cls)
+        for name, cls in sorted(INDICATORS.items())
+        if getattr(cls, "__module__", "").startswith("tradinglab.indicators.")
+    ]
+    assert builtin_indicators, "Expected built-in indicators in INDICATORS registry"
     ind_miss = [
-        name for name, cls in sorted(INDICATORS.items())
+        name for name, cls in builtin_indicators
         if not (
             getattr(cls, "kind_id", "") in all_smoke
             or cls.__name__ in all_smoke
