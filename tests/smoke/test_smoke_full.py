@@ -21455,6 +21455,453 @@ def check_d95_23_5_extended_hours_and_sandbox_skip_rth(app) -> None:
     print("  [OK] §d95 23/5 Extended Hours + Sandbox Skip to 09:30 Open")
 
 
+def check_d97_23_5_chart_shading_hover_events_and_watchlist(app) -> None:
+    """End-to-end 23/5 chart shading, [EXT] hover, events, watchlist, holidays,
+    synthetic 23/5, and 3-segment streaming resampler."""
+    from datetime import date as _date
+    from datetime import datetime as _dt
+    from datetime import time as _time
+    from datetime import timezone as _tz
+
+    from tradinglab.core.market_holidays import HolidayCalendar
+    from tradinglab.core.session_calendar import is_market_open_now, next_market_open
+    from tradinglab.core.timezones import get_et
+    from tradinglab.data.synthetic_source import fetch_synthetic_data
+    from tradinglab.events.base import DividendRecord, EarningsRecord
+    from tradinglab.events.gating import EventsView
+    from tradinglab.events.render import build_event_glyphs
+    from tradinglab.gui.watchlist_tab import (
+        _watchlist_candle_day,
+        _watchlist_prior_close_from_tail,
+    )
+    from tradinglab.models import Candle
+    from tradinglab.streaming.resampler import BarResampler
+
+    et = get_et()
+    candles_23_5 = [
+        # Fri Dec 4 RTH
+        Candle(_dt(2026, 12, 4, 9, 30, tzinfo=et), 99, 100, 98, 99.5, 1000, "regular"),
+        Candle(_dt(2026, 12, 4, 15, 55, tzinfo=et), 99.5, 100.5, 99, 100.0, 1000, "regular"),
+        # Mon Dec 7 trade_date: Sun 21:00 overnight + Mon 08:00 pre-open + RTH + 16:00-19:55 post-close
+        Candle(_dt(2026, 12, 6, 21, 0, tzinfo=et), 100.5, 101.5, 100, 101.0, 200, "extended"),
+        Candle(_dt(2026, 12, 7, 8, 0, tzinfo=et), 101, 102, 100.5, 101.5, 300, "extended"),
+        Candle(_dt(2026, 12, 7, 9, 30, tzinfo=et), 102, 103, 101, 102.5, 1200, "regular"),
+        Candle(_dt(2026, 12, 7, 15, 55, tzinfo=et), 103, 104, 102, 103.5, 1200, "regular"),
+        Candle(_dt(2026, 12, 7, 16, 0, tzinfo=et), 104, 105, 103.5, 104.5, 350, "extended"),
+        Candle(_dt(2026, 12, 7, 19, 55, tzinfo=et), 104.5, 105.5, 104, 105.0, 250, "extended"),
+        # Tue Dec 8 trade_date: Mon 21:00 ET overnight open
+        Candle(_dt(2026, 12, 7, 21, 0, tzinfo=et), 106, 107, 105.5, 106.5, 220, "extended"),
+    ]
+
+    # 1. Live ChartApp render with Extended Hours ON vs OFF
+    saved_iv = app.interval_var.get()
+    saved_prepost = bool(app.prepost_var.get())
+    saved_cmp = bool(app.compare_var.get())
+    saved_primary_raw = list(app._primary_raw)
+    saved_primary = list(app._primary)
+    try:
+        app.compare_var.set(False)
+        app.interval_var.set("5m")
+        app.prepost_var.set(True)
+        filtered_on, _ = app._apply_pair_filter_and_align(candles_23_5, None)
+        app._set_data_state(primary_raw=list(candles_23_5), primary=filtered_on, compare=[])
+        app._render()
+        _pump(app, 0.08)
+
+        ps = app._panel_state.get("primary") or {}
+        shades = ps.get("price_shades") or []
+        # Expect >= 3 bands (Sun 21:00..Mon 08:00 pre, Mon 16:00..19:55 post, Mon 21:00 pre)
+        # using TWO distinct tints (pre_shade vs post_shade).
+        assert len(shades) >= 3, f"expected >=3 extended shade runs across pause, got {len(shades)}"
+        facecolors = {tuple(round(c, 3) for c in a.get_facecolor()) for a in shades}
+        assert len(facecolors) == 2, f"expected 2 distinct clock-derived tints, got {facecolors}"
+
+        # Unified [EXT] tooltip prefix on extended bar, none on regular bar.
+        sa = app._series(app._primary)
+        assert sa.tooltip_text(2).startswith("[EXT] "), (
+            f"Sun 21:00 extended bar tooltip must start with '[EXT] ', got {sa.tooltip_text(2)!r}"
+        )
+        assert not sa.tooltip_text(4).startswith("[EXT]"), (
+            f"Mon 09:30 regular bar tooltip must not carry [EXT], got {sa.tooltip_text(4)!r}"
+        )
+
+        # Toggle Extended Hours OFF -> only regular bars remain, zero shade bands.
+        app.prepost_var.set(False)
+        filtered_off, _ = app._apply_pair_filter_and_align(candles_23_5, None)
+        assert all(c.session == "regular" for c in filtered_off)
+        app._set_data_state(primary_raw=list(candles_23_5), primary=filtered_off, compare=[])
+        app._render()
+        _pump(app, 0.08)
+        ps_off = app._panel_state.get("primary") or {}
+        assert not (ps_off.get("price_shades") or []), "Extended Hours OFF must paint 0 shade bands"
+    finally:
+        app.compare_var.set(saved_cmp)
+        app.interval_var.set(saved_iv)
+        app.prepost_var.set(saved_prepost)
+        app._set_data_state(primary_raw=saved_primary_raw, primary=saved_primary, compare=[])
+        app._render()
+        _pump(app, 0.05)
+
+    # 2. Time-aware BMO (09:30) / AMC (16:00) event glyph anchoring on 23/5 bars
+    mon_ms = int(_dt(2026, 12, 7, 0, 0, tzinfo=_tz.utc).timestamp() * 1000)
+    ev_view = EventsView(
+        past_dividends=[DividendRecord(ex_ts=mon_ms, symbol="X", amount=0.5, kind="cash", source="s")],
+        past_earnings=[
+            EarningsRecord(ts=mon_ms, symbol="X", when="BMO", eps_estimate=1.0, eps_actual=1.1, source="s"),
+            EarningsRecord(ts=mon_ms, symbol="X", when="AMC", eps_estimate=1.0, eps_actual=1.2, source="s"),
+        ],
+    )
+    glyphs = build_event_glyphs(ev_view, candles_23_5, blind=False)
+    assert [g.bar_index for g in glyphs] == [4, 4, 6], f"expected [4, 4, 6] (09:30/09:30/16:00), got {[g.bar_index for g in glyphs]}"
+
+    # 3. Watchlist 21:00 ET prior-close roll across Sun 21:00, Mon 19:55 (past UTC midnight), Mon 21:00
+    tail = [(_watchlist_candle_day(c), c.close) for c in candles_23_5]
+    assert _watchlist_prior_close_from_tail(tail[:3], _watchlist_candle_day(candles_23_5[2])) == 100.0
+    assert _watchlist_prior_close_from_tail(tail[:8], _watchlist_candle_day(candles_23_5[7])) == 100.0
+    assert _watchlist_prior_close_from_tail(tail, _watchlist_candle_day(candles_23_5[8])) == 105.0
+
+    # 4. External holiday calendar + 23/5 next_market_open (pause + Monday holiday skip)
+    cal = HolidayCalendar(
+        closed_dates=frozenset({_date(2026, 1, 19)}),
+        early_closes={},
+    )
+    # Pause Mon 20:30 -> 21:00 ET
+    pause_dt = _dt(2026, 12, 7, 20, 30, tzinfo=et)
+    assert not is_market_open_now(True, pause_dt, holidays=cal)
+    assert next_market_open(pause_dt, include_extended=True, holidays=cal) == _dt(2026, 12, 7, 21, 0, tzinfo=et)
+    # Sun 21:30 before MLK Monday holiday -> closed until Mon 21:00 ET (Tuesday open)
+    sun_mlk = _dt(2026, 1, 18, 21, 30, tzinfo=et)
+    assert not is_market_open_now(True, sun_mlk, holidays=cal)
+    assert next_market_open(sun_mlk, include_extended=True, holidays=cal) == _dt(2026, 1, 19, 21, 0, tzinfo=et)
+
+    # 5. Synthetic 23/5 intraday source + TradingView 3-segment BarResampler
+    syn = fetch_synthetic_data("SMOKE235", "15m")
+    assert syn and any(c.date.weekday() == 6 and c.date.time() >= _time(21, 0) for c in syn)
+    assert not any(_time(20, 0) <= c.date.time() < _time(21, 0) for c in syn)
+    rs = BarResampler("1h", session_segments=True)
+    ev_pre = rs.on_1m_tick(Candle(_dt(2026, 12, 7, 9, 25, tzinfo=et), 100, 101, 99, 100, 10, "extended"), forming=False)
+    ev_rth = rs.on_1m_tick(Candle(_dt(2026, 12, 7, 9, 30, tzinfo=et), 101, 102, 100, 101, 20, "regular"), forming=False)
+    assert ev_pre and ev_pre[0].candle.date.hour == 9 and ev_pre[0].candle.date.minute == 0
+    assert any(e.closed and e.candle.date.minute == 0 for e in ev_rth)
+    assert any((not e.closed) and e.candle.date.hour == 9 and e.candle.date.minute == 30 for e in ev_rth)
+
+    # 7. Streaming breadth/depth + scaled/quotient ratio + index aliases invariants (§7.36-7.37)
+    from tradinglab.data.index_aliases import resolve_symbol
+    from tradinglab.data.ratio_source import is_quotient_ratio, is_scaled_symbol
+    from tradinglab.streaming.quote_book import QuoteBook
+    from tradinglab.streaming.quotes import Quote
+    from tradinglab.streaming.schwab_aggregator import MinuteBarBuilder
+
+    assert is_scaled_symbol("^VIX/15.87") and not is_quotient_ratio("^VIX/15.87")
+    assert is_quotient_ratio("AMD/NVDA") and not is_scaled_symbol("AMD/NVDA")
+    assert resolve_symbol("VIX", "schwab") == "$VIX"
+    assert resolve_symbol("COMP", "yfinance") == "COMP"  # NEVER_ALIAS equity
+
+    qb = QuoteBook()
+    qb.update(Quote(symbol="AAPL", last=200.0, prev_close=195.0, ts=1_796_677_200.0))
+    qb.update(Quote(symbol="AAPL", last=201.0, prev_close=None, ts=1_796_677_205.0))
+    snap = qb.snapshot()
+    assert snap["AAPL"].quote.last == 201.0 and snap["AAPL"].quote.prev_close == 195.0
+
+    mbb = MinuteBarBuilder()
+    pause_ms = int(_dt(2026, 12, 7, 20, 30, tzinfo=et).timestamp() * 1000)
+    assert mbb.apply_levelone({"last_price": 100.0, "trade_time_ms": pause_ms, "total_volume": 10}) == []
+    sun_ms = int(_dt(2026, 12, 6, 21, 0, tzinfo=et).timestamp() * 1000)
+    sun_ev = mbb.apply_levelone({"last_price": 100.0, "trade_time_ms": sun_ms, "total_volume": 10})
+    assert sun_ev and sun_ev[0][1].session == "extended"
+    print("  [OK] §d97 23/5 shading/hover/events/watchlist/holidays/synthetic/resampler/quotes/ratios")
+
+
+def check_d98_prior_day_hlc_and_overlap_score_indicators(app) -> None:
+    """Smoke coverage for PriorDayHLC and OverlapScoreInverted (completes 17/17 indicators)."""
+    from datetime import datetime as _dt
+    from datetime import timedelta as _td
+
+    import numpy as _np
+
+    from tradinglab.core.timezones import get_et
+    from tradinglab.indicators.base import (
+        INDICATORS,
+        factory_by_kind_id,
+        factory_is_available_for,
+    )
+    from tradinglab.indicators.config import IndicatorConfig
+    from tradinglab.indicators.overlap_score import OverlapScoreInverted
+    from tradinglab.indicators.prior_day import PriorDayHLC
+    from tradinglab.models import Candle
+
+    assert "Prior Day H/L/C" in INDICATORS
+    assert "Overlap Score Inverted" in INDICATORS
+    assert factory_by_kind_id("prior_day_hlc")[1] is PriorDayHLC
+    assert factory_by_kind_id("overlap_score_inv")[1] is OverlapScoreInverted
+    assert factory_is_available_for(PriorDayHLC, "5m").ok is True
+    assert factory_is_available_for(PriorDayHLC, "1d").ok is False
+    assert factory_is_available_for(OverlapScoreInverted, "1d").ok is True
+
+    et = get_et()
+    candles = []
+    # Day 1 (Fri Dec 4): 4 regular bars + Day 2 (Mon Dec 7): Sun 21:00 ext + 16 Mon RTH bars
+    t_fri = _dt(2026, 12, 4, 9, 30, tzinfo=et)
+    for i in range(4):
+        p = 100.0 + i
+        candles.append(Candle(t_fri + _td(minutes=i * 5), p, p + 2, p - 1, p + 0.5, 1000, "regular"))
+    candles.append(Candle(_dt(2026, 12, 6, 21, 0, tzinfo=et), 106, 108, 105, 107, 300, "extended"))
+    t_mon = _dt(2026, 12, 7, 9, 30, tzinfo=et)
+    for i in range(16):
+        p = 107.0 + i * 1.5
+        candles.append(Candle(t_mon + _td(minutes=i * 5), p, p + 1.0, p - 0.5, p + 0.8, 1000, "regular"))
+
+    pd_out = PriorDayHLC().compute(candles)
+    assert set(pd_out.keys()) >= {"prior_day_high", "prior_day_low", "prior_day_close"}
+    # Sun 21:00 ET (index 4, Mon trade_date) carries Fri's H/L/C = 105 / 99 / 103.5
+    assert _np.isclose(pd_out["prior_day_high"][4], 105.0)
+    assert _np.isclose(pd_out["prior_day_low"][4], 99.0)
+    assert _np.isclose(pd_out["prior_day_close"][4], 103.5)
+
+    osi_out = OverlapScoreInverted(lookback=5).compute(candles)["osi"]
+    finite_osi = osi_out[_np.isfinite(osi_out)]
+    assert finite_osi.size > 0
+    assert float(finite_osi.min()) >= 0.0 and float(finite_osi.max()) <= 100.0
+
+    # Render both through ChartApp's live IndicatorManager pipeline
+    mgr = app._indicator_manager
+    saved_cfgs = list(mgr.list())
+    saved_iv = app.interval_var.get()
+    saved_raw = list(app._primary_raw)
+    saved_pri = list(app._primary)
+    try:
+        mgr.clear()
+        app.interval_var.set("5m")
+        app._set_data_state(primary_raw=list(candles), primary=list(candles), compare=[])
+        mgr.add(IndicatorConfig(
+            kind_id="prior_day_hlc", kind_version=1, display_name="Prior Day H/L/C",
+            params={}, style={}, intervals=(), scopes=frozenset({"main"}), visible=True,
+        ))
+        mgr.add(IndicatorConfig(
+            kind_id="overlap_score_inv", kind_version=1, display_name="Overlap Score Inverted",
+            params={"lookback": 5}, style={}, intervals=(), scopes=frozenset({"main"}), visible=True,
+        ))
+        app._render()
+        _pump(app, 0.1)
+        ps = app._panel_state.get("primary") or {}
+        ind_axes = ps.get("ind_axes") or []
+        assert len(ind_axes) >= 1, "OverlapScoreInverted pane axis must mount on ChartApp"
+        ax_p = ps.get("price_ax")
+        assert ax_p is not None and len(ax_p.get_lines()) >= 3, (
+            "PriorDayHLC overlay must draw H/L/C lines on price axis"
+        )
+    finally:
+        mgr.clear()
+        for c in saved_cfgs:
+            mgr.add(c)
+        app.interval_var.set(saved_iv)
+        app._set_data_state(primary_raw=saved_raw, primary=saved_pri, compare=[])
+        app._render()
+        _pump(app, 0.05)
+    print("  [OK] §d98 PriorDayHLC + OverlapScoreInverted smoke wired (17/17 indicators)")
+
+
+def check_d99_dialogs_and_app_mixins_wiring(app) -> None:
+    """Smoke wiring for RecentMenusMixin, UpdateCheckMixin, SourceRegistryAppMixin,
+    and every remaining app dialog (ExitsDialog EOD cutoff, _BracketDialog,
+    ThemeEditorDialog, LocalDataDialog, DocViewerDialog, UniversePrepareDialog,
+    WatchlistColumnsDialog, PreTradeFormDialog, PostTradeReviewDialog,
+    TagsEditorDialog, _LoadScanDialog, _FieldRefParamDialog)."""
+    import tkinter as tk
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from tradinglab import recent_files as _rf
+
+    # 1. RecentMenusMixin (cross-platform)
+    saved_recent = _rf.list_recent("config")
+    tmp_menu = tk.Menu(app, tearoff=False)
+    try:
+        app._push_recent("config", Path("C:/tmp/smoke_recent_cfg.json"))
+        app._refresh_recent_menu(tmp_menu, "config", on_pick=lambda _p: None)
+        assert tmp_menu.index("end") is not None and tmp_menu.index("end") >= 1
+        app._clear_recent_kind("config")
+        assert _rf.list_recent("config") == []
+    finally:
+        try:
+            tmp_menu.destroy()
+        except tk.TclError:
+            pass
+        _rf.clear_recent("config")
+        for p in reversed(saved_recent):
+            _rf.push_recent("config", p)
+
+    # 2. UpdateCheckMixin (cross-platform)
+    saved_banner = getattr(app, "_update_banner_frame", None)
+    try:
+        if saved_banner is not None:
+            try:
+                saved_banner.destroy()
+            except tk.TclError:
+                pass
+            app._update_banner_frame = None
+        app._on_update_check_result(SimpleNamespace(
+            status="available", latest="9.9.9", url="https://example.com/release",
+        ))
+        first_banner = getattr(app, "_update_banner_frame", None)
+        assert first_banner is not None and first_banner.winfo_exists()
+        # Idempotent second call does not stack a second banner
+        app._on_update_check_result(SimpleNamespace(
+            status="available", latest="9.9.9", url="https://example.com/release",
+        ))
+        assert getattr(app, "_update_banner_frame", None) is first_banner
+    finally:
+        b = getattr(app, "_update_banner_frame", None)
+        if b is not None:
+            try:
+                b.destroy()
+            except tk.TclError:
+                pass
+        app._update_banner_frame = None
+        _pump(app, 0.05)
+
+    # 3. SourceRegistryAppMixin, LivePriceOverlayAppMixin, ConfigMenuMixin,
+    #    HelpMenuMixin, FirstRunBannerMixin, SandboxAliasMixin, ScannerAppMixin, ViewMenuMixin
+    import webbrowser
+    from unittest.mock import patch as _patch
+
+    from tradinglab.gui import banner as _banner
+    from tradinglab.gui.view_menu import FINVIZ_HEATMAP_URL
+
+    app._refresh_data_source_combobox()
+    app._redraw_live_price_overlay()
+    app._update_live_price_overlay_for_slot("primary")
+
+    # ConfigMenuMixin: clean close check returns True without popping a modal
+    saved_cfg_dirty = getattr(app._config_manager, "_dirty", False)
+    saved_wl_dirty = getattr(app._watchlists, "_dirty", False)
+    try:
+        app._config_manager._dirty = False
+        app._watchlists._dirty = False
+        assert app._confirm_close_when_dirty() is True
+    finally:
+        app._config_manager._dirty = saved_cfg_dirty
+        app._watchlists._dirty = saved_wl_dirty
+
+    # HelpMenuMixin: build Help cascade cleanly on a throwaway menubar
+    help_bar = tk.Menu(app, tearoff=False)
+    try:
+        help_menu = app._build_help_menu(help_bar)
+        assert help_menu.index("end") is not None and help_menu.index("end") >= 5
+    finally:
+        try:
+            help_bar.destroy()
+        except tk.TclError:
+            pass
+
+    # FirstRunBannerMixin: force-show + dismiss, restoring sentinel state
+    was_first_run = _banner.is_first_run()
+    try:
+        app._force_show_first_run_banner()
+        assert app._first_run_banner is not None and app._first_run_banner.winfo_exists()
+        app._dismiss_first_run_banner()
+        assert app._first_run_banner is None
+    finally:
+        if was_first_run:
+            _banner.clear_dismissal_sentinel()
+        else:
+            _banner.write_dismissal_sentinel()
+
+    # SandboxAliasMixin + ScannerAppMixin (non-destructive probes)
+    assert isinstance(app._sandbox_strict_offline, bool)
+    assert isinstance(app._sandbox_universe_id, str)
+    app._maybe_write_sandbox_resume_metadata()
+    app._reset_scanner_state()
+
+    # ViewMenuMixin: Finviz launcher passes canonical URL to webbrowser.open
+    opened_urls: list[str] = []
+    with _patch.object(webbrowser, "open", side_effect=lambda u, **_kw: opened_urls.append(u) or True):
+        app._on_view_heatmap()
+    assert opened_urls == [FINVIZ_HEATMAP_URL]
+    _pump(app, 0.05)
+
+    # 4. Remaining modal dialogs (macOS skipped per CLAUDE.md §7.1 transient deadlock)
+    if sys.platform == "darwin":
+        print("  [SKIP] d99 dialogs: headless macOS transient deadlock; unit-covered")
+        return
+
+    from tradinglab.backtest.tags import TagStore
+    from tradinglab.exits.model import ExitLeg, ExitStrategy, ExitTrigger, TriggerKind
+    from tradinglab.gui import doc_viewer, local_data_dialog, theme_editor
+    from tradinglab.gui.exits_dialog import ExitsDialog
+    from tradinglab.gui.exits_dialog_widgets import _BracketDialog
+    from tradinglab.gui.export_cache_dialog import ExportCacheDialog
+    from tradinglab.gui.pre_trade_dialog import PreTradeFormDialog
+    from tradinglab.gui.sandbox_review_dialog import PostTradeReviewDialog, TagsEditorDialog
+    from tradinglab.gui.scanner_block_editor import _FieldRefParamDialog
+    from tradinglab.gui.scanner_tab import _LoadScanDialog
+    from tradinglab.gui.universe_prepare_dialog import UniversePrepareDialog
+    from tradinglab.gui.watchlist_columns_dialog import WatchlistColumnsDialog
+    from tradinglab.scanner.model import FieldRef
+    from tradinglab.watchlists.columns import default_columns
+
+    def _open_and_close(dlg) -> None:
+        assert dlg is not None and dlg.winfo_exists()
+        _pump(app, 0.03)
+        dlg.destroy()
+
+    # ThemeEditorDialog + LocalDataDialog + ExportCacheDialog + DocViewerDialog
+    _open_and_close(theme_editor.open_theme_editor(app))
+    _open_and_close(local_data_dialog.open_local_data_dialog(app))
+    _open_and_close(ExportCacheDialog(app))
+    _open_and_close(doc_viewer.open_doc_viewer(app))
+
+    # UniversePrepareDialog + WatchlistColumnsDialog
+    _open_and_close(UniversePrepareDialog(
+        app, source_name="synthetic", fetcher=lambda _s, _iv: [], sources=["synthetic"],
+    ))
+    _open_and_close(WatchlistColumnsDialog(
+        app, watchlist_name="SmokeWL", columns=list(default_columns()),
+        on_apply=lambda _cols: None,
+    ))
+
+    # Sandbox dialogs: PreTradeFormDialog, PostTradeReviewDialog, TagsEditorDialog
+    _open_and_close(PreTradeFormDialog(app, "AAPL", setup_tags=["Gap"]))
+    fake_post = SimpleNamespace(
+        side="long", symbol="AAPL", quantity=10.0,
+        entry_ts=1_796_677_200, exit_ts=1_796_677_500,
+        entry_price=100.0, exit_price=101.0, pnl=10.0, pnl_pct=0.01,
+        mae=0.5, mae_pct=0.005, mfe=1.5, mfe_pct=0.015,
+    )
+    _open_and_close(PostTradeReviewDialog(app, fake_post))
+    _open_and_close(TagsEditorDialog(app, TagStore()))
+
+    # Scanner dialogs: _LoadScanDialog, _FieldRefParamDialog
+    _open_and_close(_LoadScanDialog(app, [("s1", SimpleNamespace(name="Breakout"))]))
+    _open_and_close(_FieldRefParamDialog(
+        app, ref=FieldRef.indicator("rsi", params={"length": 14}),
+    ))
+
+    # ExitsDialog (including 23/5 EOD cutoff combobox + disable sync) & _BracketDialog
+    ex_dlg = ExitsDialog(app)
+    try:
+        strat = ExitStrategy(
+            name="SmokeEOD",
+            legs=[ExitLeg(triggers=[ExitTrigger(kind=TriggerKind.MARKET)])],
+            eod_kill_switch=True,
+            eod_kill_cutoff="pause_2000",
+        )
+        ex_dlg.load_strategy_into_editor(strat)
+        assert ex_dlg._eod_cutoff_var.get() == "20:00 Pause"
+        ex_dlg._eod_var.set(False)
+        ex_dlg._on_eod_changed()
+        assert "disabled" in ex_dlg._eod_cutoff_cb.state()
+        ex_dlg._eod_var.set(True)
+        ex_dlg._on_eod_changed()
+        assert "disabled" not in ex_dlg._eod_cutoff_cb.state()
+        _open_and_close(_BracketDialog(ex_dlg))
+    finally:
+        ex_dlg.destroy()
+
+    _pump(app, 0.05)
+    print("  [OK] §d99 mixins + all remaining dialogs smoke-wired")
+
+
 def check_e0_disk_cache_persist(app) -> None:
     """Disk cache is written on fetch and read back on next session."""
     from datetime import timedelta
@@ -24243,6 +24690,9 @@ def _run_all_checks(app) -> None:
     check_d84_targeted_intraday_fetch(app)
     check_d85_sandbox_feed_warms_watchlist(app)
     check_d95_23_5_extended_hours_and_sandbox_skip_rth(app)
+    check_d97_23_5_chart_shading_hover_events_and_watchlist(app)
+    check_d98_prior_day_hlc_and_overlap_score_indicators(app)
+    check_d99_dialogs_and_app_mixins_wiring(app)
     check_e0_disk_cache_persist(app)
 
 
@@ -24650,6 +25100,12 @@ def _build_check_sequence():
          check_d85_sandbox_feed_warms_watchlist),
         ("check_d95_23_5_extended_hours_and_sandbox_skip_rth",
          check_d95_23_5_extended_hours_and_sandbox_skip_rth),
+        ("check_d97_23_5_chart_shading_hover_events_and_watchlist",
+         check_d97_23_5_chart_shading_hover_events_and_watchlist),
+        ("check_d98_prior_day_hlc_and_overlap_score_indicators",
+         check_d98_prior_day_hlc_and_overlap_score_indicators),
+        ("check_d99_dialogs_and_app_mixins_wiring",
+         check_d99_dialogs_and_app_mixins_wiring),
         ("check_e0_disk_cache_persist", check_e0_disk_cache_persist),
     ]
     return seq

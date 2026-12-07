@@ -160,3 +160,68 @@ def test_canonical_sequence_starts_with_check_00_import() -> None:
     assert seq[0] == "check_00_import", (
         f"first check must be check_00_import; got {seq[0]!r}"
     )
+
+
+def test_smoke_suite_covers_all_indicators_dialogs_mixins_and_triggers() -> None:
+    """Every built-in indicator, concrete Dialog/Toplevel, ChartApp mixin, and
+    entry/exit TriggerKind must be exercised by at least one file in ``tests/smoke/``."""
+    repo_root = _SRC.parents[1]
+    all_smoke = "\n".join(
+        p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted(_SRC.glob("*.py"))
+    )
+
+    from tradinglab.app import ChartApp
+    from tradinglab.entries.model import TriggerKind as EntryTriggerKind
+    from tradinglab.exits.model import TriggerKind as ExitTriggerKind
+    from tradinglab.indicators.base import INDICATORS
+
+    ind_miss = [
+        name for name, cls in sorted(INDICATORS.items())
+        if not (
+            getattr(cls, "kind_id", "") in all_smoke
+            or cls.__name__ in all_smoke
+            or name in all_smoke
+        )
+    ]
+    assert not ind_miss, f"Built-in indicators missing from tests/smoke/: {ind_miss}"
+
+    dlg_miss: list[str] = []
+    for p in sorted((repo_root / "src" / "tradinglab").rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8", errors="ignore"))
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            bases = " ".join(ast.unparse(b) for b in node.bases)
+            if not any(k in bases for k in ("Toplevel", "BaseModalDialog", "BaseEditorDialog", "Dialog")):
+                continue
+            if node.name in ("BaseModalDialog", "BaseEditorDialog"):
+                continue
+            if node.name not in all_smoke and f"open_{p.stem}" not in all_smoke:
+                dlg_miss.append(f"{node.name} ({p.relative_to(repo_root)})")
+    assert not dlg_miss, f"Concrete dialogs/Toplevels missing from tests/smoke/: {dlg_miss}"
+
+    mixin_miss: list[str] = []
+    for cls in ChartApp.__mro__:
+        if not cls.__name__.endswith("Mixin"):
+            continue
+        members = [
+            k for k, v in cls.__dict__.items()
+            if (callable(v) or isinstance(v, property)) and not k.startswith("__")
+        ]
+        if not any(fn in all_smoke for fn in members):
+            mixin_miss.append(cls.__name__)
+    assert not mixin_miss, f"ChartApp mixins with no methods exercised in tests/smoke/: {mixin_miss}"
+
+    entry_miss = [
+        k.name for k in EntryTriggerKind
+        if k.name not in all_smoke and k.value not in all_smoke
+    ]
+    assert not entry_miss, f"Entry TriggerKinds missing from tests/smoke/: {entry_miss}"
+
+    exit_miss = [
+        k.name for k in ExitTriggerKind
+        if k.name not in all_smoke and k.value not in all_smoke
+    ]
+    assert not exit_miss, f"Exit TriggerKinds missing from tests/smoke/: {exit_miss}"
+

@@ -1533,3 +1533,93 @@ def test_strategy_menu_present_in_chartapp(app) -> None:
                 pass
         app._strategy_dialog = None
         app._strategy_tab = None
+
+
+def test_strategy_tester_23_5_extended_pause_2000_and_midnight_arm_window(app) -> None:
+    """End-to-end 23/5 Strategy Tester run: include_extended_hours=True +
+    midnight-wrapping arm_window ('21:00'..'03:30') + eod_kill_cutoff='pause_2000'."""
+    from datetime import datetime as _dt
+    from datetime import timedelta as _td
+
+    from tradinglab.core.timezones import get_et
+    from tradinglab.entries.model import (
+        Direction,
+        EntryStrategy,
+        EntryTrigger,
+        ShareRounding,
+        SizingKind,
+        SizingRule,
+    )
+    from tradinglab.entries.model import TriggerKind as EntryTK
+    from tradinglab.entries.model import Universe as EntryUniverse
+    from tradinglab.exits.model import ExitStrategy
+    from tradinglab.models import Candle
+    from tradinglab.strategy_tester import (
+        CostModel,
+        DatePreset,
+        TestConfig,
+        UniverseKind,
+        UniverseSpec,
+    )
+    from tradinglab.strategy_tester import run as run_test
+    from tradinglab.strategy_tester import (
+        storage as st_storage,
+    )
+
+    et = get_et()
+    bars: list[Candle] = []
+    px = 100.0
+    for day_start in (_dt(2026, 12, 6, 21, 0, tzinfo=et), _dt(2026, 12, 7, 21, 0, tzinfo=et)):
+        cur = day_start
+        end = day_start + _td(hours=23)
+        while cur < end:
+            sess = "regular" if (9, 30) <= (cur.hour, cur.minute) < (16, 0) else "extended"
+            bars.append(Candle(cur, px, px + 0.5, px - 0.5, px + 0.2, 1000, sess))
+            px += 0.05
+            cur += _td(minutes=15)
+
+    entry = EntryStrategy(
+        id="smoke-ov-entry",
+        name="OvernightSmoke",
+        direction=Direction.LONG,
+        universe=EntryUniverse(symbols=("SMOKE235",)),
+        trigger=EntryTrigger(kind=EntryTK.MARKET),
+        sizing=SizingRule(kind=SizingKind.FIXED_QTY, qty=5.0, share_rounding=ShareRounding.DOWN),
+        arm_window_start="21:00",
+        arm_window_end="03:30",
+        require_market_open=True,
+        max_fires_per_session_per_symbol=1,
+    )
+    exit_s = ExitStrategy(
+        id="smoke-pause-exit",
+        name="Pause2000Smoke",
+        legs=[],
+        eod_kill_switch=True,
+        eod_kill_cutoff="pause_2000",
+    )
+    cfg = TestConfig(
+        entry_strategy_id=entry.id,
+        exit_strategy_id=exit_s.id,
+        universe=UniverseSpec(kind=UniverseKind.SYMBOLS, symbols=("SMOKE235",)),
+        interval="15m",
+        date_preset=DatePreset.CUSTOM,
+        start_date="2026-12-07",
+        end_date="2026-12-08",
+        starting_cash=100_000.0,
+        cost_model=CostModel(slippage_bps=0.0),
+        include_extended_hours=True,
+    )
+    rr = run_test(
+        cfg,
+        candles_fetcher=lambda _s, _iv: list(bars),
+        entry_loader=lambda _id: entry,
+        exit_loader=lambda _id: exit_s,
+        max_workers=1,
+    )
+    assert rr.outcomes and rr.outcomes[0].ok and rr.outcomes[0].trade_count == 2
+    sr = st_storage.load_session_result_for_symbol(rr.run_dir, "SMOKE235")
+    assert sr is not None and len(sr.post_trades) == 2
+    for pt in sr.post_trades:
+        assert pt.exit_ts >= pt.entry_ts
+        exit_et = _dt.fromtimestamp(pt.exit_ts, tz=et)
+        assert (exit_et.hour, exit_et.minute) == (19, 45)

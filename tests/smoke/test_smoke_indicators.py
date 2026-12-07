@@ -36,6 +36,7 @@ from tests.smoke.test_smoke_full import (
     check_d58_anchored_vwap,
     check_d59_relative_volume,
     check_d95_ichimoku_cloud,
+    check_d98_prior_day_hlc_and_overlap_score_indicators,
 )
 
 _CHECKS = [
@@ -71,6 +72,7 @@ _CHECKS = [
     check_b72_chandelier_stops,
     check_b73_per_indicator_popup,
     check_b74_pane_indicator_label_popup,
+    check_d98_prior_day_hlc_and_overlap_score_indicators,
 ]
 
 

@@ -251,3 +251,92 @@ def test_e2e_market_entry_fires_via_sandbox_tick_loop(app):
                 except Exception:  # noqa: BLE001
                     pass
         _clear_entries_storage()
+
+
+def test_entries_midnight_wrapping_arm_window_and_trade_date_roll(app):
+    """Live EntryEvaluator arms a 21:00->03:30 ET overnight strategy, gates on
+    ET wall time even with UTC timestamps, and rolls daily caps at 21:00 ET."""
+    from datetime import datetime, timezone
+
+    from tradinglab.core.timezones import get_et
+    from tradinglab.entries.model import (
+        Direction,
+        EntryStrategy,
+        EntryTrigger,
+        PositionAlreadyOpenPolicy,
+        SizingKind,
+        SizingRule,
+        TriggerKind,
+        Universe,
+    )
+    from tradinglab.exits.spec import Bar
+
+    et = get_et()
+    sym = "SMKOVN"
+    strat = EntryStrategy(
+        name="OvernightSmoke",
+        direction=Direction.LONG,
+        universe=Universe(symbols=(sym,)),
+        trigger=EntryTrigger(kind=TriggerKind.MARKET),
+        sizing=SizingRule(kind=SizingKind.FIXED_QTY, qty=1.0),
+        max_fires_per_session_per_symbol=1,
+        position_already_open_policy=PositionAlreadyOpenPolicy.STACK,
+        arm_window_start="21:00",
+        arm_window_end="03:30",
+    )
+    ev = app._entry_evaluator
+    saved_strats = list(ev.all_strategies())
+    saved_armed = set(ev.armed_strategies())
+    try:
+        ev.disarm_all()
+        ev.set_strategies([strat])
+        ev.arm(strat.id)
+        ev.reset_session()
+
+        # Sun 21:30 EST == Mon 02:30 UTC -> fires on Monday trade_date
+        t1 = datetime(2026, 12, 7, 2, 30, tzinfo=timezone.utc)
+        s1 = ev.on_tick({sym: Bar(100, 101, 99, 100, 100, date=t1)}, t1)
+        assert len(s1) == 1
+
+        # Mon 00:05 EST (same trade_date) -> blocked by max_fires_per_session=1
+        t2 = datetime(2026, 12, 7, 0, 5, tzinfo=et)
+        assert ev.on_tick({sym: Bar(100, 101, 99, 100, 100, date=t2)}, t2) == []
+
+        # Mon 21:05 EST (Tuesday trade_date) -> counters roll -> fires again!
+        t3 = datetime(2026, 12, 7, 21, 5, tzinfo=et)
+        s3 = ev.on_tick({sym: Bar(100, 101, 99, 100, 100, date=t3)}, t3)
+        assert len(s3) == 1
+
+        # STOP_LIMIT entry trigger fires when high >= stop and low <= limit
+        sl_strat = EntryStrategy(
+            name="OvernightStopLimit",
+            direction=Direction.LONG,
+            universe=Universe(symbols=(sym,)),
+            trigger=EntryTrigger(kind=TriggerKind.STOP_LIMIT, stop_price=102.0, price=103.0),
+            sizing=SizingRule(kind=SizingKind.FIXED_QTY, qty=1.0),
+            arm_window_start="21:00",
+            arm_window_end="03:30",
+        )
+        ev.disarm_all()
+        ev.set_strategies([sl_strat])
+        ev.arm(sl_strat.id)
+        ev.reset_session()
+        s4 = ev.on_tick({sym: Bar(100, 102.5, 100, 102.2, 100, date=t3)}, t3)
+        assert len(s4) == 1
+    finally:
+        ev.disarm_all()
+        ev.set_strategies(saved_strats)
+        for sid in saved_armed:
+            try:
+                ev.arm(sid)
+            except Exception:  # noqa: BLE001
+                pass
+        ev.reset_session()
+        for pos in list(app._position_tracker.list_open()):
+            if pos.symbol == sym and pos.qty_open > 0:
+                try:
+                    app._position_tracker.apply_fill(
+                        position_id=pos.id, qty=pos.qty_open, price=100.0,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass

@@ -264,3 +264,75 @@ def test_e2e_bracket_fires_via_sandbox_tick_loop(app):
             except Exception:  # noqa: BLE001
                 pass
         _clear_exits_storage()
+
+
+def test_exits_dialog_eod_cutoff_wiring(app):
+    """ExitsDialog exposes 16:00 RTH / 20:00 Pause cutoff and syncs disabled state,
+    and live ExitEvaluator fires STOP_LIMIT and TRAILING_STOP triggers."""
+    import sys
+    from datetime import datetime
+
+    from tradinglab.core.timezones import get_et
+    from tradinglab.exits.model import TrailUnit
+    from tradinglab.exits.spec import Bar
+
+    # Exercise STOP_LIMIT and TRAILING_STOP exit trigger kinds through live ExitEvaluator
+    # (cross-platform: runs on macOS too).
+    et = get_et()
+    pos = app._position_tracker.open(
+        symbol="SMKEXIT", side="long", qty=10, price=100.0, source="manual",
+    )
+    trail_strat = ExitStrategy(
+        name="SmokeTrailAndStopLimit",
+        legs=[
+            ExitLeg(label="sl", triggers=[
+                ExitTrigger(kind=TriggerKind.STOP_LIMIT, price=96.0, stop_limit_price=95.0),
+            ]),
+            ExitLeg(label="trail", triggers=[
+                ExitTrigger(kind=TriggerKind.TRAILING_STOP, trail_value=2.0, trail_unit=TrailUnit.DOLLAR),
+            ]),
+        ],
+    )
+    try:
+        app._exit_evaluator.attach_strategy(pos.id, trail_strat)
+        t1 = datetime(2026, 12, 7, 10, 0, tzinfo=et)
+        assert app._exit_evaluator.on_bar(pos.id, Bar(104, 105, 104, 105, 100, date=t1)) == []
+        t2 = datetime(2026, 12, 7, 10, 5, tzinfo=et)
+        sigs = app._exit_evaluator.on_bar(pos.id, Bar(104, 104, 95.5, 96.0, 100, date=t2))
+        assert len(sigs) == 2
+    finally:
+        try:
+            app._exit_evaluator.detach_strategy(pos.id)
+        except Exception:  # noqa: BLE001
+            pass
+        if pos.qty_open > 0:
+            try:
+                app._position_tracker.apply_fill(
+                    position_id=pos.id, qty=pos.qty_open, price=100.0,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+
+    if sys.platform == "darwin":
+        return
+
+    from tradinglab.gui.exits_dialog import ExitsDialog
+
+    dlg = ExitsDialog(app)
+    try:
+        strat = ExitStrategy(
+            name="SmokeCutoff",
+            legs=[ExitLeg(triggers=[ExitTrigger(kind=TriggerKind.MARKET)])],
+            eod_kill_switch=True,
+            eod_kill_cutoff="pause_2000",
+        )
+        dlg.load_strategy_into_editor(strat)
+        assert dlg._eod_cutoff_var.get() == "20:00 Pause"
+        dlg._eod_cutoff_var.set("16:00 RTH")
+        dlg._on_eod_changed()
+        assert dlg.get_draft().eod_kill_cutoff == "rth_close"
+        dlg._eod_var.set(False)
+        dlg._on_eod_changed()
+        assert "disabled" in dlg._eod_cutoff_cb.state()
+    finally:
+        dlg.destroy()
