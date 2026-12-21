@@ -557,6 +557,19 @@ _PROBE_EXEMPTIONS: dict[str, str] = {
 _DARK_WINDOWS = {window_id.rsplit(".", 1)[1]: builder for window_id, builder in WINDOW_FACTORIES.items()}
 
 
+def test_tutorial_windows_are_in_dark_probe_roster() -> None:
+    expected = {
+        "CredentialSimulationDialog",
+        "TutorialActionDialog",
+        "TutorialCallout",
+        "TutorialHubDialog",
+        "TutorialOfferDialog",
+        "TutorialPositionDialog",
+        "TutorialReflectionDialog",
+    }
+    assert expected <= set(_DARK_WINDOWS)
+
+
 @pytest.mark.parametrize("window_name", sorted(_DARK_WINDOWS))
 def test_window_classic_widgets_linked_to_dark_theme(
     window_name, dark_root, monkeypatch,

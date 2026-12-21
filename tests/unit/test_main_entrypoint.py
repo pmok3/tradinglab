@@ -122,6 +122,24 @@ def test_unavailable_lock_backend_still_launches_and_releases_none(dependencies,
     ]
 
 
+def test_tutorial_mode_bypasses_normal_single_instance_guard(
+    dependencies,
+    execute_entrypoint,
+    monkeypatch,
+):
+    monkeypatch.setenv("TRADINGLAB_TUTORIAL_MODE", "1")
+
+    with pytest.raises(SystemExit) as exited:
+        execute_entrypoint()
+
+    assert exited.value.code == 0
+    assert dependencies.mock_calls == [
+        call.freeze_support(),
+        call.main(),
+        call.release_single_instance(None),
+    ]
+
+
 def test_freeze_support_child_exit_precedes_guard_and_main(dependencies, execute_entrypoint):
     child_exit = SystemExit(0)
     dependencies.freeze_support.side_effect = child_exit

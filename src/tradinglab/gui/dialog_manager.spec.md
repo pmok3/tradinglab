@@ -1,6 +1,6 @@
 # dialog_manager.py specification
 
-Last updated: 2026-09-07
+Last updated: 2026-12-20
 
 ## Purpose
 - Provide one registry for modeless GUI dialogs that behave like singletons.
@@ -11,12 +11,15 @@ Last updated: 2026-09-07
 - `indicator` — Manage Indicators dialog.
 - `status_history` — status-history window.
 - `keyboard_shortcuts` — Help → Keyboard Shortcuts dialog.
+- `settings` — the modal Settings dialog, reused by toolbar and Ctrl+, opens.
 - `drawing:<drawing_id>` — per-drawing edit dialog.
 - `per_indicator:<config_id>` — per-indicator popup.
 
 ## Behaviour
 
 - `register(key, dlg)` tracks an existing dialog and binds `<Destroy>` cleanup.
+  Descendant widget destruction is ignored; only destruction of the registered
+  Toplevel itself removes the key.
 - `get(key)` returns the live dialog or purges and returns `None` for a dead one.
 - `open_or_focus(key, factory)` reuses a live dialog or creates one exactly once.
 - `forget(key, dlg=None)` drops a registry entry, optionally only when it points at `dlg`.

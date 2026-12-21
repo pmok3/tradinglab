@@ -237,6 +237,66 @@ def _build_theme_editor(root, _monkeypatch):
     return ThemeEditorDialog(root)
 
 
+def _build_tutorial_offer(root, _monkeypatch):
+    from tradinglab.gui.tutorial import TutorialOfferDialog
+    return TutorialOfferDialog(root)
+
+
+def _build_tutorial_hub(root, _monkeypatch):
+    from tradinglab.gui.tutorial import TutorialHubDialog
+    return TutorialHubDialog(root)
+
+
+def _build_credential_simulation(root, _monkeypatch):
+    from tradinglab.gui.tutorial import CredentialSimulationDialog
+    return CredentialSimulationDialog(root)
+
+
+def _build_tutorial_callout(root, _monkeypatch):
+    from tradinglab.gui.tutorial import TutorialCallout
+    dialog = TutorialCallout(
+        root,
+        on_continue=lambda: None,
+        on_skip=lambda: None,
+        on_exit=lambda: None,
+    )
+    dialog.show_step(
+        lesson_title="Navigate a chart",
+        step_title="Load the tutorial symbol",
+        body="Click the tutorial chart, type TUT-EMA, and press Enter.",
+        expected="Ticker is TUT-EMA.",
+        index=1,
+        total=3,
+    )
+    return dialog
+
+
+def _build_tutorial_reflection(root, _monkeypatch):
+    from tradinglab.gui.tutorial import TutorialReflectionDialog
+    return TutorialReflectionDialog(root)
+
+
+def _build_tutorial_position(root, _monkeypatch):
+    from tradinglab.gui.tutorial import TutorialPositionDialog
+    variable = tk.StringVar(root, value="Tutorial - 3/8 EMA opposite cross")
+    return TutorialPositionDialog(
+        root,
+        strategy_var=variable,
+        values=("Tutorial - 3/8 EMA opposite cross",),
+        attach_command=lambda: None,
+    )
+
+
+def _build_tutorial_action(root, _monkeypatch):
+    from tradinglab.gui.tutorial import TutorialActionDialog
+    return TutorialActionDialog(
+        root,
+        title="Tutorial replay controls",
+        summary="TUT-EMA | 5-minute isolated replay",
+        actions=(("Next bar (\u2192)", lambda: None), ("End session", lambda: None)),
+    )
+
+
 WINDOW_FACTORIES = {
     "tradinglab.gui.doc_viewer.DocViewerDialog": _build_doc_viewer,
     "tradinglab.gui.dialogs._WatchlistDialog": _build_watchlist,
@@ -263,4 +323,11 @@ WINDOW_FACTORIES = {
     "tradinglab.gui.per_indicator_dialog._PerIndicatorDialog": _build_per_indicator,
     "tradinglab.gui.custom_indicator_dialog.CustomIndicatorDialog": _build_custom_indicator,
     "tradinglab.gui.theme_editor.ThemeEditorDialog": _build_theme_editor,
+    "tradinglab.gui.tutorial.TutorialOfferDialog": _build_tutorial_offer,
+    "tradinglab.gui.tutorial.TutorialHubDialog": _build_tutorial_hub,
+    "tradinglab.gui.tutorial.CredentialSimulationDialog": _build_credential_simulation,
+    "tradinglab.gui.tutorial.TutorialCallout": _build_tutorial_callout,
+    "tradinglab.gui.tutorial.TutorialReflectionDialog": _build_tutorial_reflection,
+    "tradinglab.gui.tutorial.TutorialPositionDialog": _build_tutorial_position,
+    "tradinglab.gui.tutorial.TutorialActionDialog": _build_tutorial_action,
 }

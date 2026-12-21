@@ -76,7 +76,10 @@ class SandboxPanel(ttk.Frame):
 
     def __init__(self, app: Any, controller: Any, **kwargs):
         super().__init__(app, **kwargs)
-        self.app = app
+        try:
+            self.app = app.winfo_toplevel()
+        except (AttributeError, tk.TclError):
+            self.app = app
         self.controller = controller
         self._build()
         # Phase 1c: hand the controller a callback that opens the

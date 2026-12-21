@@ -100,7 +100,7 @@ Want auto-load on launch? Put your config path in
 
 When the app opens, you'll see (top-down, roughly):
 
-- **Menu bar** — `File` (Load/Save Configuration, Load/Save Watchlists, Theme…), `Indicators` (add indicators per scope, save/load presets, clear all), `Sandbox` (bar-replay sessions, Download Replay Data…, save/load, performance review), `Strategies` (Entries: New/Manage/Disarm All; Exits: Edit; Strategy Tester…), `View` (Heikin-Ashi submenu with candle + flat-bar highlight toggles, Highlight Key Bars, Volume time-of-day shading, Ratio charts (A/B), Quant, Live Market Heatmap, Heatmap (Finviz)), `Tools` (Configure Credentials…, Export Bars to CSV…, Status History…, Reveal Data Folder, Restore Default Templates…), `Help` (About, Getting Started…, Keyboard Shortcuts…, a Guides submenu with the per-topic guides + Documentation Library + View Online Docs, Reveal Data Folder, Check for Updates…, Export Diagnostic Bundle…, Reset & Quit (purge data folder)…).
+- **Menu bar** — `File` (Load/Save Configuration, Load/Save Watchlists, Theme…), `Indicators` (add indicators per scope, save/load presets, clear all), `Sandbox` (bar-replay sessions, Download Replay Data…, save/load, performance review), `Strategies` (Entries: New/Manage/Disarm All; Exits: Edit; Strategy Tester…), `View` (Heikin-Ashi submenu with candle + flat-bar highlight toggles, Highlight Key Bars, Volume time-of-day shading, Ratio charts (A/B), Quant, Live Market Heatmap, Heatmap (Finviz)), `Tools` (Configure Credentials…, Export Bars to CSV…, Status History…, Reveal Data Folder, Restore Default Templates…), `Help` (About, Interactive Tutorial…, Keyboard Shortcuts…, a Guides submenu with the per-topic guides + Documentation Library + View Online Docs, Reveal Data Folder, Check for Updates…, Export Diagnostic Bundle…, Reset & Quit (purge data folder)…).
 - **Toolbar** — left side shows the *Ticker:* and *Compare:* readouts
   (display-only labels; click on the chart and type to change them
   — see [Loading your first chart](#loading-your-first-chart)) plus
@@ -117,6 +117,7 @@ When the app opens, you'll see (top-down, roughly):
   - **Floating price label** — pinned to the right edge of the price
     axis, follows the crosshair. Same widget appears on the volume
     axis below.
+
   - **Price panel** (top, ~2/3 of vertical space) — candles + any
     indicator overlays you've added (Moving Average, Bollinger Bands,
     Keltner Channels, Ichimoku Cloud, VWAP/AVWAP, MACD, Chandelier Stops,
@@ -124,6 +125,14 @@ When the app opens, you'll see (top-down, roughly):
     [Indicators](#indicators).
   - **Volume panel** (bottom) — green/red bars matching the candle
     direction.
+
+The **Interactive Tutorial** runs in a separate isolated process. When internet
+access is available, its `TUT-*` display symbols are locally derived from
+normalized AMD and NVDA history fetched through yfinance; the source bars are
+not bundled with TradingLab. If the fetch fails or the machine is offline, the
+tutorial automatically uses repeatable synthetic fallback bars. Strategy
+Tester and replay lessons always use the deterministic bars so their required
+crossovers and results remain reproducible.
 
 The *Table* tab shows the same data as a sortable OHLC grid. The
 *Watchlist* tab hosts pinned watchlist sub-tabs (see [Watchlists](#watchlists)).

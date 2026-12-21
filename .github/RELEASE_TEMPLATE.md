@@ -1,6 +1,6 @@
 # Release notes template
 
-Paste this near the top of every GitHub Release body. The smart-screen note is the most-asked end-user question — keeping it triplicated (here, in the README, and in the in-app first-run banner) means no one has to hunt for it.
+Paste this near the top of every GitHub Release body. The SmartScreen note is the most-asked end-user question, so keep it here and in the README where users can find it before launch.
 
 ---
 

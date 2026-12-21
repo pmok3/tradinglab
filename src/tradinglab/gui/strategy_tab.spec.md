@@ -1,6 +1,6 @@
 # `gui/strategy_tab.py` — Spec
 
-Last updated: 2026-09-15
+Last updated: 2026-12-18
 
 ## Purpose
 PR 4 of the Strategy Tester rollout. A self-contained Tk widget
@@ -14,6 +14,10 @@ whatever ``master`` is passed in (a Toplevel in production, the Tk
 root in smoke tests). The popup wrapper + menubar wiring live in
 ``ChartApp._on_open_strategy_dialog``; the widget is stashed at
 ``app._strategy_tab`` only while the popup is open.
+
+The Symbols entry and Interval combobox are retained as
+`_entry_symbols` / `_cb_interval` widget handles so Tutorial Mode can
+spotlight the exact required controls instead of a whole configure pane.
 
 ## Public surface
 - `StrategyTab(master, *, app=None, entries_storage=None, exits_storage=None,

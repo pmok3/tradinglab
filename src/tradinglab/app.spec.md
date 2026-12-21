@@ -1,18 +1,22 @@
 # app.py — Spec
 
-Last updated: 2026-12-04
+Last updated: 2026-12-20
 
 ## Purpose
 Top-level Tk + matplotlib application. Owns all runtime state (Tk widgets, `Figure`, caches, stream/fetch tokens, worker pool) and orchestrates the data → render → stream pipeline. `ChartApp` is composed of `tk.Tk` + a stack of mixins (each owns a concern documented in its own `*.spec.md`).
 
 ## Public API
-- `class ChartApp(PollingMixin, InteractionMixin, WatchlistTabMixin, WorkerPoolMixin, IndicatorMenuMixin, SandboxMenuMixin, ConfigMenuMixin, DrilldownMixin, EntriesAppMixin, ExitsAppMixin, HelpMenuMixin, FirstRunBannerMixin, AnchorPickAppMixin, DrawingsAppMixin, EventsAppMixin, LivePriceOverlayAppMixin, PrefetchAppMixin, QuantAppMixin, RecentMenusMixin, SandboxAliasMixin, SandboxAppMixin, ScannerAppMixin, SnapshotMixin, SourceRegistryAppMixin, UpdateCheckMixin, ViewMenuMixin, tk.Tk)`
+- `class ChartApp(PollingMixin, InteractionMixin, WatchlistTabMixin, WorkerPoolMixin, IndicatorMenuMixin, SandboxMenuMixin, ConfigMenuMixin, DrilldownMixin, EntriesAppMixin, ExitsAppMixin, HelpMenuMixin, AnchorPickAppMixin, DrawingsAppMixin, EventsAppMixin, LivePriceOverlayAppMixin, PrefetchAppMixin, QuantAppMixin, RecentMenusMixin, SandboxAliasMixin, SandboxAppMixin, ScannerAppMixin, SnapshotMixin, SourceRegistryAppMixin, TutorialAppMixin, UpdateCheckMixin, ViewMenuMixin, tk.Tk)`
 - `ChartApp(*, splash: SplashController | None = None)` — construct + open the window.
 - `_load_data()` / `_load_data_async()` — synchronous / executor-backed fetch + render.
 - `_render()` — rebuild figure from in-memory series. Sole site of `figure.clear()` (in its slow path; the topology-preserving fast path reuses axes — see Rendering §).
 - `_reset_view()` — switch to `1d`, clear preserve-xlim, snap to right-edge 200-bar window.
 - `set_worker_count(n)` — swap the executor.
+- `_open_settings_dialog()` — opens or focuses the singleton Settings dialog
+  through `DialogManager`; repeated Ctrl+, presses never stack duplicates.
 - `_on_close()` — cancel `after` jobs, stop streams, shut down executor, destroy.
+  Tutorial Mode additionally removes its temporary root after audit handles and
+  the Tk application are closed.
 - `main()` — instantiates `ChartApp` and calls `mainloop()`.
 
 Tk control surface (StringVars / BooleanVars driven by tests and dialogs):
@@ -82,7 +86,7 @@ File structure:
 - `app.py` — class body (lifecycle, rendering, data load, sandbox bridge, themes, menus).
 - `gui/polling.py` — `PollingMixin` + scheduler helpers (`_market_window_et`, `_postpone_past_closed_market`, `_next_daily_close_epoch`, `_compute_fetch_delay_ms`); owns `_track_after`, stream-queue / worker-inbox drains, `_schedule_reload`, `_schedule_next_bar_fetch`.
 - `gui/x_axis_locator.py` — `_AdaptiveXLocator` + `_make_x_formatter`.
-- `gui/{drilldown,interaction,workers,watchlist_tab,indicator_menu,sandbox_menu,entries_app,exits_app,help_menu,banner,config_menu,anchor_pick_app,drawings_app,events_app,live_price_overlay_app,quant_app,recent_menus,scanner_app,snapshot,source_registry_app,update_check}.py` and `backtest/{sandbox_app_aliases,sandbox_app_methods}.py` — other mixins (`AnchorPickAppMixin` in `gui/anchor_pick_app.py` — the AVWAP "Pick Anchor…" click flow; `EventsAppMixin` in `gui/events_app.py` — historical event-glyph fetch + overlay; `QuantAppMixin` in `gui/quant_app.py` — the Quant market-internals side tab; `SourceRegistryAppMixin` in `gui/source_registry_app.py` — toolbar source-list resync + the "Auto" re-resolve/reload after a mid-session registration change; `ScannerAppMixin` in `gui/scanner_app.py`; `SandboxAppMixin` in `backtest/sandbox_app_methods.py`).
+- `gui/{drilldown,interaction,workers,watchlist_tab,indicator_menu,sandbox_menu,entries_app,exits_app,help_menu,config_menu,anchor_pick_app,drawings_app,events_app,live_price_overlay_app,quant_app,recent_menus,scanner_app,snapshot,source_registry_app,tutorial,update_check}.py` and `backtest/{sandbox_app_aliases,sandbox_app_methods}.py` — other mixins (`AnchorPickAppMixin` in `gui/anchor_pick_app.py` — the AVWAP "Pick Anchor…" click flow; `EventsAppMixin` in `gui/events_app.py` — historical event-glyph fetch + overlay; `QuantAppMixin` in `gui/quant_app.py` — the Quant market-internals side tab; `SourceRegistryAppMixin` in `gui/source_registry_app.py` — toolbar source-list resync + the "Auto" re-resolve/reload after a mid-session registration change; `TutorialAppMixin` in `gui/tutorial.py` — first-run offer plus isolated Tutorial Mode UI; `ScannerAppMixin` in `gui/scanner_app.py`; `SandboxAppMixin` in `backtest/sandbox_app_methods.py`).
 
 `app.py` keeps module-level imports such as `filedialog` when they are
 test patch seams, even if moved behavior no longer uses the name in this

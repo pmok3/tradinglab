@@ -1,6 +1,6 @@
 # gui/exits_app.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-20
 
 ## Purpose
 
@@ -70,8 +70,10 @@ parallel infrastructure.
 - **Overlay redraw is debounced**: `ExitsOverlay` requests a repaint via
   `_request_exits_overlay_redraw`, which schedules `_render` through
   `after(50, ...)`.
-- **Close ordering**: dialog destroy → overlay close → evaluator close →
-  tab/paper/tracker/audit refs cleared. Idempotent via null checks.
+- **Close ordering**: dialog destroy → overlay close → evaluator close → audit
+  handle close → tab/paper/tracker/audit refs cleared. Closing the handle before
+  dropping it lets Windows remove an isolated Tutorial Mode root synchronously.
+  Idempotent via null checks.
 
 ## Invariants
 

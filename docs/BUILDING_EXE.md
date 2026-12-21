@@ -117,7 +117,7 @@ pwsh tools/verify_frozen.ps1
 
 This is what CI runs after the build. Useful locally when you've
 touched the GUI initialisation path (DPI awareness, AppUserModelID,
-first-run banner, crash handler, etc.) to catch problems that
+first-run tutorial offer, crash handler, etc.) to catch problems that
 `--version` short-circuits past.
 
 ## What the script actually does

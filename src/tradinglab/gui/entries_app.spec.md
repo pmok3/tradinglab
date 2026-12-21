@@ -1,6 +1,6 @@
 # gui/entries_app.py — Spec
 
-Last updated: 2026-12-04
+Last updated: 2026-12-20
 
 ## Purpose
 
@@ -9,6 +9,9 @@ Last updated: 2026-12-04
 tab, entries overlay, and evidence overlay; owns lifecycle hooks for
 sandbox ticks, render-time redraws, menu actions, and app close.
 Mirrors `ExitsAppMixin`.
+
+Teardown closes the JSONL audit log before clearing its reference so Windows
+can remove an isolated Tutorial Mode data root during the same process exit.
 
 ## MRO + ordering
 

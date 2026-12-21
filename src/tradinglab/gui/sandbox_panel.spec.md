@@ -1,6 +1,6 @@
 # gui/sandbox_panel.py — Spec
 
-Last updated: 2026-12-04
+Last updated: 2026-12-18
 
 ## Purpose
 Sidebar widget shown only while a sandbox session is active. Mounts to the right of the chart and surfaces the live state of the [`SandboxController`](../backtest/replay.spec.md): clock, cash, positions, focus list, Buy / Sell, Next-bar, optional manual decision logging, per-day watch-notes box, End-session.
@@ -16,6 +16,10 @@ Sidebar widget shown only while a sandbox session is active. Mounts to the right
 
 ## Design Decisions
 - **Dumb panel, smart controller**: the panel never derives state — every `refresh()` re-reads `controller.clock_ts()`, `cash()`, `positions_snapshot()`, `tickers()`. Eliminates a class of "panel and engine disagree" bugs at the cost of a few extra dict lookups per tick.
+- **Widget master is not necessarily the callback host.** `self.app` resolves
+  through `master.winfo_toplevel()`: the notebook frame maps to ChartApp in
+  production, while detached test/development panels map to their own Toplevel
+  for focus and modal-wait behavior. It never remains the intermediate frame.
 - **Right-arrow keystroke binding lives on `app`, not the panel**: pressing → anywhere in the app advances the bar (suppressed when an Entry/Combobox/Text widget has focus, so the user can edit form fields without ticking the clock). The panel's "Next bar (→)" button is a redundant entry point. The keybind was historically `<KeyPress-n>` and was migrated to `<KeyPress-Right>` after the N keybind interfered with typing tickers in the toolbar entry. See `check_b21` for the suppression contract.
 - **"Skip day (⇧→)" sits beside "Next bar"** in a shared nav frame, bound app-wide to `<Shift-KeyPress-Right>` with the *same* focus-suppression rule (so Shift+Right keeps its select-to-the-right behaviour inside the pre-trade thesis box). `_on_skip_day` commits the current day's watch note first — exactly like `_on_next_bar`, since the clock is about to roll — then calls `controller.skip_to_next_day()` and summarises the returned `SkipDayOutcome` in the status line ("skipped 47 bars; flattened 1 position at the close"). Degrades to a single `_on_next_bar()` when the bound controller predates the method. The rest-of-day fast-forward and its end-of-day kill switch are the controller's contract — see [`replay.spec.md`](../backtest/replay.spec.md); the panel adds no bar-advance logic of its own.
   - **Why the two bindings can coexist**: both go on the `all` bind tag, and `add="+"` appends *within* one event sequence rather than merging across sequences — so it is Tk's specificity rule that stops Shift+Right also firing the plain `<KeyPress-Right>` handler (which would advance a bar on top of the skip). Verified empirically on Windows Tk 8.6: Shift+Right fires only the skip handler, plain Right only the next-bar handler. Not unit-tested — asserting it needs `event_generate` against a focused root, and a second `tk.Tk()` in the same interpreter never receives keyboard focus, so such a test skips in the full suite and yields false confidence. The panel path is exercised end-to-end by the sandbox smoke checks.

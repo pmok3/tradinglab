@@ -1,12 +1,12 @@
 # `gui/help_menu.py` — Help cascade for the ChartApp menubar
 
-Last updated: 2026-12-04
+Last updated: 2026-12-18
 
 ## Purpose
 
 `HelpMenuMixin` adds a `Help` cascade as the last menu in the
 `ChartApp` menubar. Surfaces version (About), data folder, update
-check, onboarding banner, diagnostic export, docs, and reset / purge.
+check, interactive tutorial, diagnostic export, docs, and reset / purge.
 It also hosts several Tools-menu handlers, including credentials,
 Schwab connect, local data, and CSV export.
 
@@ -24,7 +24,7 @@ Schwab connect, local data, and CSV export.
 - `_on_help_about` — modal info dialog: version + platform + data
   folder path.
 - `_on_help_view_online_docs` — opens `DOCS_URL` when set; falls
-  back to bundled doc handoff. Last-resort: messagebox with the
+  back to the bundled Documentation Library. Last-resort: messagebox with the
   URL to copy-paste. Never raises.
 - `_on_help_export_diagnostic_bundle` —
   `filedialog.asksaveasfilename` (default
@@ -32,10 +32,10 @@ Schwab connect, local data, and CSV export.
   `diagnostics.build_diagnostic_bundle(out_path)`. Summary
   `messagebox.showinfo` with path + log / crash counts. Errors
   → `messagebox.showerror`.
-- `_on_help_getting_started` — opens `docs/ONBOARDING.md` in
-  `gui.doc_viewer.DocViewerDialog`. Fallback chain on viewer
-  failure: `_open_in_default_app` → re-display first-run banner
-  → one-paragraph messagebox.
+- `_on_help_getting_started` — opens the modular tutorial hub and searchable
+  feature reference through `TutorialAppMixin._open_tutorial_hub`. Construction
+  failures are surfaced with an error dialog rather than silently falling back
+  to static copy.
 - `_on_help_watchlists_guide` — opens `docs/WATCHLISTS.md` in the
   in-app doc viewer. Same fallback chain.
 - `_on_help_custom_indicators_guide` — opens
@@ -87,7 +87,7 @@ Schwab connect, local data, and CSV export.
 
 ## Menu layout
 
-Top level: `About TradingLab…`, `Getting Started…`, `Keyboard Shortcuts…`,
+Top level: `About TradingLab…`, `Interactive Tutorial…`, `Keyboard Shortcuts…`,
 a **`Guides` submenu**, then `Reveal Data Folder`, `Check for Updates…`,
 `Export Diagnostic Bundle…`, and `Reset & Quit (purge data folder)…`.
 

@@ -58,6 +58,15 @@ not an exhaustive enumeration.**
 | `data/ratio_source.spec.md` | `NUM/DEN` pseudo-symbols — two-symbol **quotient ratios** (approximate, volume 0, inner-joined) vs **scaled symbols** `SYM/<number>` (exact, volume preserved, no bar loss). See [`RATIO_CHARTS.md`](RATIO_CHARTS.md) and AGENTS.md §7.37. |
 | `data/index_aliases.spec.md` | Source-aware index-symbol aliases (`VIX` → `^VIX` / `$VIX` / `I:VIX`). Curated allowlist — `COMP` and `MOVE` are real equities and are never aliased. |
 
+## `tutorial/` — interactive learning system
+| Spec | Covers |
+|---|---|
+| `tutorial/catalog.spec.md` | Declarative micro-lessons, Beginner/Experienced copy, strict setup/target/validator ids, and searchable feature reference. |
+| `tutorial/progress.spec.md` | Local-only first-run choice, shared track progress, resume/skip/reset, and per-lesson version reopening. |
+| `tutorial/data.spec.md` | Offline `TUT-EMA` / `TUT-SMA` bars plus one-share 3/8 EMA and 20/50 SMA entry/opposite-cross exit strategies. |
+| `tutorial/runtime.spec.md` | Separate Tutorial Mode process, temporary data root, offline source registration, fixture seeding, and cleanup. |
+| `gui/tutorial.spec.md` | First-run modal, lesson/reference hub, credential simulation, spotlight callouts, strict validation, and `TutorialAppMixin`. |
+
 ## `indicators/`
 | Spec | Covers |
 |---|---|

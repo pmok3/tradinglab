@@ -5,8 +5,7 @@ Owns two methods previously on :class:`ChartApp`:
 * :meth:`UpdateCheckMixin._on_update_check_result` — Tk-thread
   handler for the async ``updates.schedule_check_async`` result.
 * :meth:`UpdateCheckMixin._show_update_banner` — passive
-  one-line dismissable ttk.Frame banner mirroring
-  :class:`FirstRunBannerMixin`.
+  one-line dismissable ttk.Frame banner.
 
 The CHECK-TRIGGERING call site
 (``updates.schedule_check_async(self.after, self._on_update_check_result,
@@ -44,9 +43,9 @@ class UpdateCheckMixin:
     def _show_update_banner(self, new_version: str, *, url: str = "") -> None:
         """Display a passive one-line banner about an available update.
 
-        Pattern mirrors :class:`FirstRunBannerMixin` — a dismissable
-        ttk.Frame at the top of the window with a single-line
-        message, optional release-link button, and a dismiss button.
+        A dismissable ttk.Frame at the top of the window carries a
+        single-line message, optional release-link button, and a
+        dismiss button.
 
         Idempotent: a second update notification (or a duplicate
         call from a re-run check) is silently swallowed if the

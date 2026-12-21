@@ -265,6 +265,13 @@ class ExitsAppMixin:
                 pass
             self._exit_evaluator = None
 
+        audit_log = getattr(self, "_audit_log", None)
+        if audit_log is not None:
+            try:
+                audit_log.close()
+            except Exception:  # noqa: BLE001
+                pass
+
         # Tab destroys itself with the notebook on window close.
         self._exits_tab = None
         self._paper_sink = None

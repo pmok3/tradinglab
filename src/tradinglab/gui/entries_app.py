@@ -467,6 +467,13 @@ class EntriesAppMixin:
                 pass
             self._entry_evaluator = None
 
+        audit_log = getattr(self, "_entries_audit_log", None)
+        if audit_log is not None:
+            try:
+                audit_log.close()
+            except Exception:  # noqa: BLE001
+                pass
+
         self._entries_tab = None
         self._entry_paper_sink = None
         self._entries_audit_log = None

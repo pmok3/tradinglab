@@ -1187,6 +1187,7 @@ These files are **never** committed to git. Use them for working memory.
 | Fetch executor / cache | `src/tradinglab/data/fetch_service.py`, `app.py` `_load_data_async` / `_load_events_async` |
 | Data source registry + `internal` flag | `src/tradinglab/data/base.py` (see §7.25 — `register_source(..., internal=True)`, `user_visible_sources()`) |
 | Source-list resync + "Auto" re-resolve after a registration change | `src/tradinglab/gui/source_registry_app.py` (SourceRegistryAppMixin) |
+| Interactive tutorial, first-run offer, progress hub, spotlight runner | `src/tradinglab/gui/tutorial.py` (TutorialAppMixin) + `src/tradinglab/tutorial/` (catalog, progress, data, runtime) |
 | Polling / next-bar tick | `src/tradinglab/gui/polling.py` |
 | Dialogs (Settings, Watchlist, Credentials) | `src/tradinglab/gui/dialogs.py`, `gui/credentials_dialog.py`, `gui/watchlist_tab.py`, `gui/watchlist_columns_dialog.py` |
 | Record-ID minting (`new_id_hex` / `new_id_dashed`) | `src/tradinglab/core/ids.py`; see §7.34 |

@@ -350,6 +350,7 @@ _CLASSIFIED_MUTATORS: dict[str, str] = {
     "per_indicator_dialog.py": "live-dialog (single-overlay quick edit)",
     "indicator_menu.py": "menu action (immediate, not a window)",
     "anchor_pick_app.py": "live canvas pick (immediate, single click — AVWAP anchor)",
+    "tutorial.py": "tutorial prerequisite reconstruction through the real indicator editor",
 }
 
 _MUTATION_RE = re.compile(

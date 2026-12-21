@@ -5,7 +5,7 @@ End users who never edited the source need a discoverable way to:
 1. Find out what version they're running.
 2. Open the data folder (logs, settings, watchlists, credentials).
 3. Check whether a newer release exists.
-4. Re-display the first-run onboarding tips.
+4. Open the interactive tutorial and searchable feature reference.
 5. Reset their install (purge the data folder).
 6. Get to the credentials dialog without hunting through Settings.
 7. Open the public docs site (when configured).
@@ -49,7 +49,7 @@ from tkinter import filedialog, messagebox
 #: ``View Online Docs`` menu entry open that URL in the default web
 #: browser. When empty, the entry falls back to opening the bundled
 #: ``docs/ONBOARDING.md`` so the user is never left clicking a dead
-#: button — same fallback chain as :meth:`HelpMenuMixin._on_help_getting_started`.
+#: button — falls back to the bundled documentation library.
 DOCS_URL: str = ""
 
 
@@ -116,7 +116,7 @@ class HelpMenuMixin:
         m = tk.Menu(menubar, tearoff=0)
         m.add_command(label="About TradingLab…",
                       command=self._on_help_about)
-        m.add_command(label="Getting Started…",
+        m.add_command(label="Interactive Tutorial…",
                       command=self._on_help_getting_started)
         m.add_command(label="Keyboard Shortcuts…",
                       command=self._on_help_keyboard_shortcuts)
@@ -188,51 +188,15 @@ class HelpMenuMixin:
     # ---- Getting Started ----------------------------------------------
 
     def _on_help_getting_started(self) -> None:
-        """Open the onboarding tutorial in the in-app scrollable viewer.
-
-        Replaces the previous ``os.startfile``-based hand-off (which
-        launched whatever the OS had registered for ``.md`` — usually
-        a browser tab spawning beside the chart). The viewer is a
-        non-modal Toplevel so users can keep interacting with the
-        chart while reading.
-
-        Fallback chain: open the viewer with the bundled doc → fall
-        back to OS-default app for the file → re-show the first-run
-        banner → show a static messagebox with a one-line tour. The
-        user-facing button is never a dead end.
-        """
+        """Open the modular tutorial hub and searchable feature reference."""
         try:
-            from .. import _resources
-            target = _resources.resource_path("docs", "ONBOARDING.md")
-        except Exception:  # noqa: BLE001
-            target = None
-        if target and os.path.exists(target):
-            try:
-                from .doc_viewer import open_doc_viewer
-                dlg = open_doc_viewer(self, target)
-            except Exception:  # noqa: BLE001
-                dlg = None
-            if dlg is not None:
-                return
-            # Viewer construction failed — fall back to the OS default.
-            if _open_in_default_app(target):
-                return
-        # Doc handoff failed entirely — re-display the first-run banner
-        # so the user at least gets the welcome tip strip back.
-        force_method = getattr(self, "_force_show_first_run_banner", None)
-        if callable(force_method):
-            try:
-                force_method()
-                return
-            except Exception:  # noqa: BLE001
-                pass
-        messagebox.showinfo(
-            "Getting Started",
-            "Use the ticker box and interval dropdown to load a chart. "
-            "Open Settings to configure broker credentials. "
-            "Sandbox \u2192 Start Session begins a bar-replay drill.",
-            parent=self,
-        )
+            self._open_tutorial_hub()
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(
+                "Interactive Tutorial",
+                f"The tutorial could not be opened:\n\n{exc}",
+                parent=self,
+            )
 
     # ---- Keyboard shortcuts -------------------------------------------
 
@@ -573,10 +537,9 @@ class HelpMenuMixin:
     def _on_help_view_online_docs(self) -> None:
         """Open the canonical public docs URL in the default browser.
 
-        Falls back to :meth:`_on_help_getting_started` (which opens the
-        bundled ``docs/ONBOARDING.md``) when :data:`DOCS_URL` is empty
-        — i.e. the repo / docs site is still private. The user is
-        never left clicking a dead button.
+        Falls back to the bundled documentation library when
+        :data:`DOCS_URL` is empty — i.e. the repo / docs site is still
+        private. The user is never left clicking a dead button.
 
         ``DOCS_URL`` is a module-level constant rather than a settings
         key so that flipping the public docs URL on doesn't require a
@@ -585,8 +548,8 @@ class HelpMenuMixin:
         """
         url = (DOCS_URL or "").strip()
         if not url:
-            # No online URL configured — fall back to the bundled doc.
-            self._on_help_getting_started()
+            # No online URL configured — fall back to bundled docs.
+            self._on_help_documentation_library()
             return
         try:
             opened = webbrowser.open(url, new=2, autoraise=True)

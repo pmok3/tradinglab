@@ -311,9 +311,10 @@ class StrategyTab(ttk.Frame):
         ttk.Label(self._frame_symbols, text="Symbols (comma-separated):").pack(
             side="left", padx=(0, 4)
         )
-        ttk.Entry(
+        self._entry_symbols = ttk.Entry(
             self._frame_symbols, textvariable=self._var_universe_symbols, width=30,
-        ).pack(side="left", fill="x", expand=True)
+        )
+        self._entry_symbols.pack(side="left", fill="x", expand=True)
 
         # Watchlist picker
         self._frame_watchlist = ttk.Frame(self._frame_universe_body)
@@ -370,11 +371,12 @@ class StrategyTab(ttk.Frame):
             "<<ComboboxSelected>>", self._on_date_preset_change
         )
         ttk.Label(dframe, text="Interval:").pack(side="left", padx=(0, 4))
-        ttk.Combobox(
+        self._cb_interval = ttk.Combobox(
             dframe, textvariable=self._var_interval, width=6,
             state="readonly",
             values=("1d", "5m", "1m"),
-        ).pack(side="left")
+        )
+        self._cb_interval.pack(side="left")
 
         # Custom date inputs (shown only when CUSTOM preset is selected).
         self._frame_custom_dates = ttk.Frame(parent)

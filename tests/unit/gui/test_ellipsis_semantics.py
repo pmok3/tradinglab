@@ -3,8 +3,8 @@
 Audit finding ``ellipsis-semantics`` (1 of 75): the Help menu was
 inconsistent. ``View Online Docs…`` ended in an ellipsis even though
 clicking it just hands off to ``webbrowser.open()`` (no input UI), and
-``Getting Started`` did NOT end in an ellipsis even though clicking it
-opens an in-app doc viewer (a modal Toplevel).
+``Interactive Tutorial`` opens the tutorial hub and therefore keeps an
+ellipsis.
 
 Convention picked (Apple HIG / MS UWP): a menu label ends in a U+2026
 ``…`` iff clicking it requires more user input — i.e. it opens a
@@ -64,17 +64,15 @@ def test_view_online_docs_has_no_ellipsis() -> None:
     )
 
 
-# "Getting Started…" must end in an ellipsis (opens a doc viewer
-# Toplevel — same UX category as Watchlists Guide… and Documentation
-# Library… which already have the ellipsis).
-def test_getting_started_has_ellipsis() -> None:
+# "Interactive Tutorial…" must end in an ellipsis because it opens the
+# tutorial hub and requires further user choices.
+def test_interactive_tutorial_has_ellipsis() -> None:
     labels = _help_menu_labels()
-    has_dotted = "Getting Started\u2026" in labels
-    has_undotted = "Getting Started" in labels
+    has_dotted = "Interactive Tutorial\u2026" in labels
+    has_undotted = "Interactive Tutorial" in labels
     assert has_dotted and not has_undotted, (
-        "ellipsis-semantics regression: 'Getting Started' must end in an "
-        "ellipsis — it opens the in-app doc viewer (same UX category as "
-        "Watchlists Guide… / Documentation Library…). Help-menu labels "
+        "ellipsis-semantics regression: 'Interactive Tutorial' must end "
+        "in an ellipsis because it opens the lesson/reference hub. Help-menu labels "
         f"currently: {labels}"
     )
 

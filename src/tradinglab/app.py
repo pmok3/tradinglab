@@ -94,7 +94,6 @@ from .drawings import (
 from .formatting import format_dt
 from .gui.anchor_pick_app import AnchorPickAppMixin
 from .gui.app_state import AppState
-from .gui.banner import FirstRunBannerMixin
 from .gui.chart_renderer import ChartRenderer
 from .gui.config_manager import ConfigManager
 from .gui.config_menu import ConfigMenuMixin
@@ -153,6 +152,7 @@ from .gui.splash import (
 )
 from .gui.theme_controller import ThemeController
 from .gui.toolbar_controller import ToolbarController
+from .gui.tutorial import TutorialAppMixin
 from .gui.update_check import UpdateCheckMixin
 from .gui.view_menu import ViewMenuMixin
 from .gui.watchlist_tab import WatchlistTabMixin
@@ -238,7 +238,6 @@ class ChartApp(
     EntriesAppMixin,
     ExitsAppMixin,
     HelpMenuMixin,
-    FirstRunBannerMixin,
     AnchorPickAppMixin,
     DrawingsAppMixin,
     EventsAppMixin,
@@ -251,6 +250,7 @@ class ChartApp(
     ScannerAppMixin,
     SnapshotMixin,
     SourceRegistryAppMixin,
+    TutorialAppMixin,
     UpdateCheckMixin,
     ViewMenuMixin,
     tk.Tk,
@@ -1122,15 +1122,6 @@ class ChartApp(
         self._theme_ctrl.bind_plot(figure=self._figure, canvas=self._canvas)
         self._apply_theme()
 
-        # First-run onboarding banner. Sits above all other widgets;
-        # auto-suppressed on every launch after the user dismisses it
-        # (sentinel under app_data_dir). Re-displayable via Help
-        # \u2192 Getting Started.
-        try:
-            self._maybe_show_first_run_banner()
-        except Exception:  # noqa: BLE001
-            pass
-
         # Kick the stream-drain loop.
         self._schedule_drain()
         # Kick the worker-inbox drain loop (N7 follow-up).
@@ -1169,6 +1160,13 @@ class ChartApp(
         except Exception:  # noqa: BLE001
             pass
 
+        # Normal launches receive a versioned first-run tutorial offer.
+        # The isolated Tutorial Mode process opens its track/lesson hub.
+        try:
+            self._schedule_tutorial_startup()
+        except Exception:  # noqa: BLE001
+            pass
+
         # Sandbox auto-resume prompt: if the previous launch saved
         # resume metadata, ask the user what to do with it. Queued
         # on the Tk event loop so it appears AFTER the main window
@@ -1182,7 +1180,8 @@ class ChartApp(
         # Background update check. Default-on but RTH-suppressed and
         # cached; Settings can disable it via ``update_check_on_startup``.
         try:
-            if bool(_defaults.get("update_check_on_startup")):
+            from .tutorial.runtime import is_tutorial_mode
+            if not is_tutorial_mode() and bool(_defaults.get("update_check_on_startup")):
                 from . import updates as _updates
                 _updates.schedule_check_async(
                     self.after,
@@ -1196,7 +1195,8 @@ class ChartApp(
         # under %LOCALAPPDATA%\TradingLab\market_holidays.json; never
         # blocks startup and never runs under pytest).
         try:
-            if not os.environ.get("PYTEST_CURRENT_TEST"):
+            from .tutorial.runtime import is_tutorial_mode
+            if not os.environ.get("PYTEST_CURRENT_TEST") and not is_tutorial_mode():
                 from .core import market_holidays as _mh
                 _mh.refresh_if_needed_async()
         except Exception:  # noqa: BLE001
@@ -6329,7 +6329,10 @@ class ChartApp(
         # font helpers + the full scrollable-form scaffolding that aren't
         # needed until first open. Keeps cold-start lean.
         from .gui.dialogs import _SettingsDialog
-        return _SettingsDialog(self)
+        return self._dialog_mgr.open_or_focus(
+            "settings",
+            lambda: _SettingsDialog(self),
+        )
 
     def _open_watchlist_dialog(self):
         # Lazy import — same rationale as ``_open_settings_dialog``.
@@ -6935,8 +6938,13 @@ class ChartApp(
         # prompt is intentionally lightweight (single dialog naming
         # both kinds at once) so a user with a clean session never
         # sees an interruption.
-        if not self._confirm_close_when_dirty():
+        from .tutorial.runtime import is_tutorial_mode
+        if not is_tutorial_mode() and not self._confirm_close_when_dirty():
             return
+        try:
+            self._stop_tutorial_ui()
+        except Exception:  # noqa: BLE001
+            pass
         # Capture sandbox-resume metadata BEFORE we start tearing
         # down the engine. ``write_resume_metadata`` is atomic + best
         # effort; any failure is logged through the exception path.
@@ -7040,6 +7048,12 @@ class ChartApp(
             self.destroy()
         except Exception:  # noqa: BLE001
             pass
+        if is_tutorial_mode():
+            try:
+                from .tutorial.runtime import cleanup_tutorial_root
+                cleanup_tutorial_root()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 
@@ -7157,6 +7171,13 @@ def main() -> int:
             "With no flags, launches the GUI."
         )
         return 0
+
+    try:
+        from .tutorial.runtime import configure_tutorial_process
+        configure_tutorial_process()
+    except Exception:  # noqa: BLE001
+        if os.environ.get("TRADINGLAB_TUTORIAL_MODE"):
+            raise
 
     # Construct the splash controller as early as possible — its
     # ``report`` calls during ChartApp init give the user something

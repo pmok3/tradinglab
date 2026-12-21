@@ -21761,11 +21761,10 @@ def check_d99_dialogs_and_app_mixins_wiring(app) -> None:
         _pump(app, 0.05)
 
     # 3. SourceRegistryAppMixin, LivePriceOverlayAppMixin, ConfigMenuMixin,
-    #    HelpMenuMixin, FirstRunBannerMixin, SandboxAliasMixin, ScannerAppMixin, ViewMenuMixin
+    #    HelpMenuMixin, TutorialAppMixin, SandboxAliasMixin, ScannerAppMixin, ViewMenuMixin
     import webbrowser
     from unittest.mock import patch as _patch
 
-    from tradinglab.gui import banner as _banner
     from tradinglab.gui.view_menu import FINVIZ_HEATMAP_URL
 
     app._refresh_data_source_combobox()
@@ -21794,18 +21793,26 @@ def check_d99_dialogs_and_app_mixins_wiring(app) -> None:
         except tk.TclError:
             pass
 
-    # FirstRunBannerMixin: force-show + dismiss, restoring sentinel state
-    was_first_run = _banner.is_first_run()
+    # TutorialAppMixin: open the modular lesson/reference hub.
     try:
-        app._force_show_first_run_banner()
-        assert app._first_run_banner is not None and app._first_run_banner.winfo_exists()
-        app._dismiss_first_run_banner()
-        assert app._first_run_banner is None
+        hub = app._open_tutorial_hub()
+        assert hub.winfo_exists()
+        assert hub._lesson_tree.get_children("")
+        hub._search_var.set("heatmap")
+        _pump(app, 0.05)
+        reference_rows = [
+            item
+            for category in hub._reference_tree.get_children("")
+            for item in hub._reference_tree.get_children(category)
+        ]
+        assert reference_rows == ["reference:heatmaps-quant"]
     finally:
-        if was_first_run:
-            _banner.clear_dismissal_sentinel()
-        else:
-            _banner.write_dismissal_sentinel()
+        hub = getattr(app, "_tutorial_hub", None)
+        if hub is not None:
+            try:
+                hub._close()
+            except tk.TclError:
+                pass
 
     # SandboxAliasMixin + ScannerAppMixin (non-destructive probes)
     assert isinstance(app._sandbox_strict_offline, bool)

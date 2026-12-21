@@ -8,7 +8,7 @@ now exercised here.
 """
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -122,6 +122,16 @@ class TestRevealDataFolderInHelpMenu:
             idx = labels.index("Reveal Data Folder")
             sub.invoke(idx)
         assert mocked.call_count == 1
+
+
+def test_interactive_tutorial_is_in_help_menu(help_menu_host):
+    help_menu_host._open_tutorial_hub = Mock()
+    bar = tk.Menu(help_menu_host)
+    sub = help_menu_host._build_help_menu(bar)
+    labels = _menu_labels(sub)
+    index = labels.index("Interactive Tutorial…")
+    sub.invoke(index)
+    help_menu_host._open_tutorial_hub.assert_called_once_with()
 
 
 class TestRevealDataFolderHandler:

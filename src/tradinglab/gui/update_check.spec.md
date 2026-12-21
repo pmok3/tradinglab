@@ -1,6 +1,6 @@
 # gui/update_check.py — Spec
 
-Last updated: 2026-09-07
+Last updated: 2026-12-18
 
 ## Purpose
 
@@ -38,11 +38,9 @@ self.after, self._on_update_check_result, force=False)``) stays in
 ## Dependencies
 
 - External: `tkinter`, `tkinter.ttk`, `webbrowser`.
-- Internal: none. Mirrors the
-  :class:`gui.banner.FirstRunBannerMixin` pattern but kept
-  separate because update-banner semantics (dismiss button +
-  release link + idempotency on re-fire) diverge from the
-  first-run banner's tutorial cadence.
+- Internal: none. Update-banner semantics (dismiss button + release link +
+  idempotency on re-fire) are independent from the interactive tutorial's
+  first-run cadence.
 
 ## Design Decisions
 

@@ -35,6 +35,7 @@ a no-op so the user always gets *some* process running.
 """
 
 import multiprocessing
+import os
 
 from tradinglab._single_instance import (
     release_single_instance,
@@ -46,7 +47,10 @@ if __name__ == "__main__":
     multiprocessing.freeze_support()
     import sys
 
-    proceed, handle = single_instance_guard()
+    tutorial_mode = os.environ.get(
+        "TRADINGLAB_TUTORIAL_MODE", "",
+    ).strip().lower() in ("1", "true", "yes", "on")
+    proceed, handle = (True, None) if tutorial_mode else single_instance_guard()
     if not proceed:
         # Another instance is already running and has been raised
         # to the foreground; exit cleanly so the desktop shortcut

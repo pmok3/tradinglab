@@ -23,7 +23,9 @@ class DialogManager:
         """Track an existing dialog under ``key``."""
         self._registry[key] = dlg
 
-        def _forget(_event: object | None = None, *, dialog_key: str = key, dialog: tk.Toplevel = dlg) -> None:
+        def _forget(event: object | None = None, *, dialog_key: str = key, dialog: tk.Toplevel = dlg) -> None:
+            if event is not None and getattr(event, "widget", dialog) is not dialog:
+                return
             try:
                 self._forget_if_current(dialog_key, dialog)
             except Exception:  # noqa: BLE001
