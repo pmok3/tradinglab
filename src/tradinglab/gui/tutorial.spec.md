@@ -51,6 +51,8 @@ spotlight/callout runner, strict validators, and `TutorialAppMixin` integration.
   callout is created, so the first run and hub-launched replays both accept
   ticker typing; copy explicitly distinguishes the chart from the display-only
   toolbar Ticker label.
+- Starting chart navigation closes any still-open Strategy Tester popup and
+  raises the main chart, ensuring the highlighted typing target is visible.
 - The target and all surrounding controls remain visible and clickable. Candidate callout positions are
   tried right/left/below/above and at screen corners; the first non-overlapping,
   screen-bounded position wins.
@@ -77,6 +79,9 @@ spotlight/callout runner, strict validators, and `TutorialAppMixin` integration.
   lesson's expected one- or two-row shape. Strategy result reconstruction
   recognizes a completed run from its selected symbol/status and never creates
   a duplicate merely because the optional run label was blank.
+- Strategy Run validation reads the aggregate's actual `per_symbol` results,
+  never the newly selected universe field, so an EMA aggregate cannot
+  false-complete the subsequent SMA Run step.
 - The watchlist lesson preassigns `tutorial-watchlists.json` inside the isolated
   data root, so its highlighted Save and Close action never opens an export
   file picker.

@@ -1238,6 +1238,20 @@ class TutorialController:
             pass
 
     def _setup_chart(self) -> None:
+        dialog = getattr(self.app, "_strategy_dialog", None)
+        if dialog is not None:
+            try:
+                dialog.destroy()
+            except tk.TclError:
+                pass
+            self.app._strategy_dialog = None
+            self.app._strategy_tab = None
+        try:
+            self.app.deiconify()
+            self.app.lift()
+            self.app.focus_force()
+        except tk.TclError:
+            pass
         self._set_side_panel_ratio(0.72)
         self._load_chart("TUT-START", "1d", extended=False)
 
@@ -2441,9 +2455,11 @@ class TutorialController:
         aggregate = tab._current_aggregate
         if aggregate is None or aggregate.trade_count < 1:
             return False
-        label = (tab._var_user_label.get() or "").upper()
-        selected = (tab._var_universe_symbols.get() or "").upper()
-        return symbol in label or symbol in selected
+        result_symbols = {
+            str(item.symbol).strip().upper()
+            for item in aggregate.per_symbol
+        }
+        return symbol.upper() in result_symbols
 
     def _position_spotlight(self, target: tk.Misc | None) -> None:
         self._clear_spotlight()

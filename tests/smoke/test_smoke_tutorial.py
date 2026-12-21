@@ -179,6 +179,8 @@ def test_tutorial_strategy_tester_lessons_complete_with_trades(app) -> None:
             controller._poll_validation()
             _continue_when_ready(app, controller)
 
+            controller._poll_validation()
+            assert "disabled" in controller.callout.continue_button.state()
             tab._btn_run.invoke()
             completed = _pump_until(
                 app,
@@ -216,6 +218,23 @@ def test_tutorial_strategy_tester_lessons_complete_with_trades(app) -> None:
             data_package.DATA_SOURCES["tutorial"] = previous_tutorial
         if previous_yfinance is not None:
             data_package.DATA_SOURCES["yfinance"] = previous_yfinance
+
+
+def test_chart_lesson_closes_strategy_tester_popup(app) -> None:
+    from tradinglab.gui.tutorial import TutorialController
+
+    app._on_open_strategy_dialog()
+    dialog = app._strategy_dialog
+    assert dialog is not None and dialog.winfo_exists()
+
+    controller = TutorialController(app)
+    controller.start_lesson("chart-basics", step_index=0)
+    try:
+        assert app._strategy_dialog is None
+        assert app._strategy_tab is None
+        assert not dialog.winfo_exists()
+    finally:
+        controller.stop_lesson(show_hub=False)
 
 
 def test_tutorial_sandbox_dialog_and_replay_controls_are_reachable(app) -> None:
